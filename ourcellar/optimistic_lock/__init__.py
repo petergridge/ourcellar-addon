@@ -1,0 +1,122 @@
+from django.db import models
+from django import forms
+from django.core.exceptions import ImproperlyConfigured
+from django.contrib.admin.widgets import AdminIntegerFieldWidget
+
+_RETURNING_FIELDS_UNSET = object()
+
+
+class ConcurrentUpdate(Exception):
+    """
+    Raised when a model can not be saved due to a concurrent update.
+    """
+
+
+class ReadonlyInput(forms.TextInput):
+    def __init__(self, *args, **kwargs):
+        super(ReadonlyInput, self).__init__(*args, **kwargs)
+        # just readonly, because disabled won't submit the value
+        self.attrs['readonly'] = 'readonly'
+
+
+class VersionField(models.PositiveIntegerField):
+    """
+    An integer field to track versions. Every time the model is saved,
+    it is incremented by one.
+    """
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault('default', 0)
+        super(VersionField, self).__init__(*args, **kwargs)
+
+    def formfield(self, **kwargs):
+        widget = kwargs.get('widget')
+        if widget:
+            if issubclass(widget, AdminIntegerFieldWidget):
+                widget = ReadonlyInput()
+        else:
+            widget = forms.HiddenInput
+        kwargs['widget'] = widget
+        return super(VersionField, self).formfield(**kwargs)
+
+
+class VersionedMixin(object):
+    """
+    Model mixin implementing version checking during saving.
+    When a concurrent update is detected, saving is aborted and
+    ConcurrentUpdate will be raised.
+    """
+
+    def _do_update(
+        self,
+        base_qs,
+        using,
+        pk_val,
+        values,
+        update_fields,
+        forced_update,
+        returning_fields=_RETURNING_FIELDS_UNSET,
+    ):
+        extra_args = {}
+        if returning_fields is not _RETURNING_FIELDS_UNSET:
+            extra_args['returning_fields'] = returning_fields
+        version_field = self.get_version_field()
+
+        # _do_update is called once for each model in the inheritance
+        # hierarchy. We only care about the model with the version field.
+        if version_field.model != base_qs.model:
+            return super(VersionedMixin, self)._do_update(
+                base_qs,
+                using,
+                pk_val,
+                values,
+                update_fields,
+                forced_update,
+                **extra_args,
+            )
+
+        if version_field.attname in self.get_deferred_fields():
+            # With a deferred VersionField, it's not possible to do any
+            # sensible concurrency checking, so throw an error. The
+            # other option would be to treat deferring the VersionField
+            # the same as excluding it from `update_fields` -- a way to
+            # bypass checking altogether.
+            raise RuntimeError("It doesn't make sense to save a model with a deferred VersionField")
+
+        # pre_save may or may not have been called at this point, based on if
+        # version_field is in update_fields. Since we need to reliably know the
+        # old version, we can't increment there.
+        old_version = version_field.value_from_object(self)
+
+        # so increment it here instead. Now old_version is reliable.
+        for i, value_tuple in enumerate(values):
+            if isinstance(value_tuple[0], VersionField):
+                assert old_version == value_tuple[2]
+                values[i] = (
+                    value_tuple[0],
+                    value_tuple[1],
+                    value_tuple[2] + 1,
+                )
+                setattr(self, version_field.attname, old_version + 1)
+
+        updated = super(VersionedMixin, self)._do_update(
+            base_qs=base_qs.filter(**{version_field.attname: old_version}),
+            using=using,
+            pk_val=pk_val,
+            values=values,
+            update_fields=update_fields if values else None,  # Make sure base_qs is always checked
+            forced_update=forced_update,
+            **extra_args,
+        )
+
+        if not updated and base_qs.filter(pk=pk_val).exists():
+            raise ConcurrentUpdate
+
+        return updated
+
+    def get_version_field(self):
+        for field in self._meta.fields:
+            if isinstance(field, VersionField):
+                return field
+        raise ImproperlyConfigured(
+            'VersionedMixin models must have a VersionField')

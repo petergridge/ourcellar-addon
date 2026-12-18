@@ -1,0 +1,8 @@
+{% load help_tags %}
+{% if can_manage_cellar %}
+{% if pick_rack_id %}
+<a class="btn btn-outline-primary btn-sm" href="{% url 'cellar:request-pick' record.id %}?rack={{ pick_rack_id }}">Show in rack view</a>
+{% else %}
+{% a_button_tag 'cellar' 'request-pick' 'Show in rack view' record.id "btn btn-outline-primary btn-sm" %}
+{% endif %}
+{% endif %}

@@ -1,0 +1,185 @@
+{% extends 'base.html' %}
+{% load help_tags %}
+
+{% load django_tables2%}
+{% load render_table from django_tables2 %}
+{% load export_url from django_tables2 %}
+{% load querystring_replace from django_tables2 %}
+{% load django_bootstrap5 %}
+{% load static %}
+
+{{ static }}
+
+{% block link %}
+<style>
+  .table-container .product-actions-column {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    background: #fff;
+  }
+  .table-container thead .product-actions-column {
+    z-index: 3;
+  }
+</style>
+{% endblock link %}
+
+{% block content %}
+<div class="container">
+  {# navbar user namespace #}
+  {% navbar request.user 'cellar' %}
+</div>
+
+<div class="container">
+  <div style="display: flex; justify-content: space-between; align-items: center" class="d-flex">
+    <ul class="nav nav-tabs">
+      <li class="nav-item">
+        <a class="nav-link active" aria-current="Products" href="{% url 'cellar:product-list' %}"><span
+            class="material-icons md-18">liquor</span>Products</a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link" href="{% url 'cellar:style-list' %}"><span
+            class="material-icons md-18">verified</span>Styles</a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link" href="{% url 'cellar:csr-list' %}" tabindex="-1" aria-disabled="false">
+          <span class="material-icons md-18">public</span>Regions</a>
+      </li>
+    </ul>
+
+
+    <ul class="nav nav-pills nav-fill gap-2">
+      <li class="nav-item">
+        <div class="form-check form-switch form-check-reverse">
+          {% if archived == True %}
+          <input class="form-check-input" type="checkbox" id="archived" data-toggle="toggle" onclick="Archived()"
+            checked>
+          {% else %}
+          <input class="form-check-input" type="checkbox" id="archived" data-toggle="toggle" onclick="Archived()">
+          {% endif %}
+          <label class="form-check-label" for="archived">Display Archived</label>
+        </div>
+      </li>
+      {% if not archived == True and can_manage_cellar %}
+      <li>
+        <a class="btn btn-sm btn-outline-primary" aria-current="page" href="{% url 'cellar:product-add' %}">Add</a>
+      </li>
+      {% endif %}
+    </ul>
+
+  </div>
+
+  <form method="get" class="d-flex gap-2 my-3" role="search">
+    <label class="visually-hidden" for="product-search">Search products</label>
+    <input id="product-search" class="form-control" type="search" name="ex"
+      value="{{ request.GET.ex }}" placeholder="Name, year, or style">
+    <button class="btn btn-outline-primary" type="submit">Search</button>
+    {% if request.GET.ex %}
+    <a class="btn btn-outline-secondary" href="{{ request.path }}">Clear</a>
+    {% endif %}
+  </form>
+
+  <div class="border border-3 rounded">
+    {% if table %}
+    {% render_table table %}
+    {% endif %}
+  </div>
+  <div class="text-right">
+    <div>Displaying {{ filter.qs.count }} of {{ filter.queryset.count }} items.</div>
+  </div>
+</div>
+
+<div class="modal fade" id="productActionsModal" tabindex="-1" aria-labelledby="productActionsTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="productActionsTitle"></h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body" id="productActionsBody"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal -->
+<div class="modal fade" id="deleteModal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1"
+  aria-labelledby="delete_item_label" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="delete_item_label">Archive Product</h5>
+      </div>
+
+      <form id='delete' action="" method="post">
+        {% csrf_token %}
+
+        <div class="modal-body">
+          <p>Are you sure you want to delete ?</p>
+          {{ form }}
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+          <button type="submit" class="btn btn-warning" value="Confirm">Archive</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+{% endblock content %}
+{% block script %}
+<script>
+  const productActionsModal = document.getElementById('productActionsModal');
+  const productActionsBody = document.getElementById('productActionsBody');
+  productActionsModal.addEventListener('show.bs.modal', function (event) {
+    const button = event.relatedTarget;
+    const template = document.getElementById(`product-actions-${button.dataset.productId}`);
+    document.getElementById('productActionsTitle').textContent = `${button.dataset.productName} ${button.dataset.productYear}`;
+    productActionsBody.replaceChildren(template.content.cloneNode(true));
+  });
+  productActionsBody.addEventListener('submit', function (event) {
+    const form = event.target;
+    if (!form.matches('.product-reserve-form')) return;
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+    const productId = Number(form.dataset.productId);
+    const userId = Number(form.dataset.userId);
+    const volume = Number(form.elements.volume.value);
+    form.querySelector('button[type="submit"]').disabled = true;
+    productActionsModal.addEventListener('hidden.bs.modal', function () {
+      Request(productId, userId, volume);
+    }, { once: true });
+    bootstrap.Modal.getOrCreateInstance(productActionsModal).hide();
+  });
+
+  var deleteModal = document.getElementById('deleteModal')
+  deleteModal.addEventListener('show.bs.modal', function (event) {
+    // Button that triggered the modal
+    var button = event.relatedTarget
+    // Extract info from data-bs-* attributes
+    var recordid = button.getAttribute('data-bs-recordid')
+    var recordname = button.getAttribute('data-bs-recordname')
+    var recordyear = button.getAttribute('data-bs-recordyear')
+    var recordpath = button.getAttribute('data-bs-recordpath')
+
+    // Update the modal's content.
+    var modalBody = deleteModal.querySelector('.modal-body')
+    var frm = document.getElementById('delete') || null;
+    modalBody.textContent = 'Are you sure you want to archive ' + recordname + ' ' + recordyear + '?'
+    frm.action = recordpath
+  })
+
+  function Archived() {
+    if (document.getElementById('archived').checked) {
+      window.location.href = "{% url 'cellar:product-list-archived'%}"
+    } else {
+      window.location.href = "{% url 'cellar:product-list' %}"
+    }
+  }
+
+</script>
+
+{% endblock script %}

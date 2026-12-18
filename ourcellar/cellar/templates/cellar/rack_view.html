@@ -1,0 +1,129 @@
+{% extends 'base.html' %}
+{% load help_tags %}
+
+{% load django_tables2%}
+{% load render_table from django_tables2 %}
+{% load export_url from django_tables2 %}
+{% load querystring_replace from django_tables2 %}
+{% load django_bootstrap5 %}
+{% load static %}
+
+
+{% load define_action %}
+
+{% block content %}
+<div class="container">
+  {# navbar user namespace #}
+  {% navbar request.user 'cellar' %}
+</div>
+
+<form action="" method="post" autocomplete="off" id="submit" name="submit">
+    <!-- Security token -->
+    {% csrf_token %}
+<div class="container">
+<h3>View Rack   {{ mode }}</h3>
+    <table class="rack">
+    <tbody>
+        {% for cell in cells %} 
+            {% if forloop.first %}
+                {% define 1 as lastrow %}
+                <tr>
+            {% endif %}
+            {% if lastrow != cell.row %}
+                {% define cell.row as lastrow %}
+                </tr>
+                <tr>
+            {% endif %}
+            {% if cell.active %}
+                <td class="enabled" > 
+
+                    <!--In view mode-->
+                    {% if cell.product and mode == 'view'%}
+                    <a class="nav-link dropdown-toggle" href="#" id={{cell.pk}} 
+                       role="button" 
+                       data-bs-toggle="dropdown" 
+                       aria-expanded="false">
+                    </a>
+                    <ul class="dropdown-menu me-auto mb-2 mb-lg-0" aria-labelledby={{cell.id}}>
+                        <li><a class="dropdown-item" href="cellar/rack/requestcell/{{cell.pk}}">request</a></li>
+                        <li><a class="dropdown-item" href="cellar/rack/showcellproduct/{{cell.pk}}">details</a></li>
+                    </ul>
+                    {% endif %}
+
+                    <!--In product mode-->
+                    {% if mode == 'product' %}
+                        {% if cell.product %}
+                            <a class="nav-link dropdown-toggle" href="#" id={{cell.pk}} 
+                            role="button" 
+                            data-bs-toggle="dropdown" 
+                            aria-expanded="false">
+                            </a>
+                            <ul class="dropdown-menu btn-sm me-auto mb-2 mb-lg-0" aria-labelledby={{cell.id}}>
+                            <li>
+                                <a href="javascript:;" 
+                                onclick="
+                                document.getElementById('mode').value = 'unrack';
+                                document.getElementById('cellid').value = '{{cell.pk}}';
+                                document.getElementById('submit').submit();">
+                                unrack
+                              </a>
+                            </li>
+                            </ul>
+                        {% elif unracked ==  0 %}
+                            <a class="nav-link btn-sm dropdown-toggle" href="#" id={{cell.pk}} 
+                            role="button" 
+                            data-bs-toggle="dropdown" 
+                            aria-expanded="false">
+                            </a>
+                            <ul class="dropdown-menu me-auto mb-2 mb-lg-0" aria-labelledby={{cell.id}}>
+                            <li>                                
+                                <a href="javascript:;" onclick="PostAction('rack', '{{cell.id}}')">
+                                rack
+                               </a>
+                            </li>
+                            </ul>
+                        {% else %}
+                            <a class="nav-link btn-sm " href="#" id={{cell.pk}} 
+                            role="button" >
+                            </a>
+                        {% endif %}
+                    {% endif %}
+
+                    <!--In request mode-->
+                    {% if cell.product and mode == 'request' %}
+                    <a class="nav-link dropdown-toggle" href="#" id={{cell.pk}} 
+                       role="button" 
+                       data-bs-toggle="dropdown" 
+                       aria-expanded="false">
+                    </a>
+                    <ul class="dropdown-menu me-auto mb-2 mb-lg-0" aria-labelledby={{cell.id}}>
+                        <li><a class="dropdown-item" href="cellar/rack/requestcell/{{cell.pk}}">supply</a></li>
+                        <li><a class="dropdown-item" href="cellar/rack/requestcell/{{cell.pk}}">decline</a></li>
+                    </ul>
+                    {% endif %}
+                </td>
+            {% else %}
+                <td class="disabled border-0" ></td>
+            {% endif %}
+        {% endfor %}
+        </tr>
+    </tbody>
+    </table>
+</div>
+
+<input type="hidden" name="mode"  id="mode">
+<input type="hidden" name="cellid"  id="cellid">
+
+</form>
+
+{% endblock content %}
+{% block script %}
+<script> 
+    function PostAction(action,cell) {
+        //alert("Hello! I am an alert box!!");
+        document.getElementById('mode').value = action;
+        document.getElementById('cellid').value = cell;
+        document.getElementById('submit').submit();
+    }
+</script>
+{% endblock script %}

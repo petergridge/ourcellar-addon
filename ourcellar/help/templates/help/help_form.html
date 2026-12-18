@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% load help_tags %}
+{% load static %} 
+
+{% block link %}
+<link rel="stylesheet" href="{% static 'css/mdx.css' %}">
+{% endblock %}
+
+{% load django_bootstrap5 %}
+{% bootstrap_messages %}
+
+{% block title %}List Help{% endblock %}
+
+{% block content %}
+<div class="container">
+  {# navbar user namespace #}
+  {% navbar request.user 'help' %}
+</div>
+
+<div class="container">
+  <div class="d-inline-flex flex-row mb-3">
+    <h2>Markdown Editor</h2>{% help_tag 'help' 'help_create' %}
+  </div>
+  <form method="post">
+    {% csrf_token %}
+    {% bootstrap_form form layout='floating' %}
+    <button type="submit" class="btn btn-primary">Submit</button>
+  </form>
+  {{ form.media }}
+</div>
+{% endblock %}

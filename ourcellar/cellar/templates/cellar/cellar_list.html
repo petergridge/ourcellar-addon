@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% load help_tags %}
+{% load django_bootstrap5 %}
+{% bootstrap_messages %}
+
+{% block navbar %}
+    {% include "cellar/navbar.html" with search='FALSE' %}
+    
+{% endblock navbar %}
+{% load django_tables2%}
+{% load render_table from django_tables2 %}
+
+{% block title %}Cellar List{% endblock %}
+
+{% block content %}
+
+
+<div class="container">
+    <div style= "display: flex; justify-content: space-between; align-items: center" class="d-flex">
+        <h3> Cellars</h3>
+        {% if can_manage_cellar %}
+        <a href="{% url 'cellar:cellar-add' %}">Add New Cellar</a>
+        {% endif %}
+    </div>
+    {% if table %}
+        {% render_table table %}
+    {% endif %}
+</div>
+{% endblock content %}

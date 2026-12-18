@@ -1,0 +1,53 @@
+[
+    {
+        "model": "help.Function",
+        "pk": 1,
+        "fields": {
+            "name": "help_list",
+            "namespace": "help",
+            "target": "/help/list/",
+            "alt_target":"",
+            "description":"List help pages",
+            "menu_candidate":"True",
+            "search":"False"        }
+    },
+    {
+        "model": "help.Function",
+        "pk": 2,
+        "fields": {
+            "name": "help_show",
+            "namespace": "help",
+            "target": "#",
+            "alt_target":"",
+            "description":"Show help",
+            "menu_candidate":"False",
+            "search":"False"
+        }
+    },
+    {
+        "model": "help.Function",
+        "pk": 3,
+        "fields": {
+            "name": "help_create",
+            "namespace": "help",
+            "target": "/help/create/",
+            "alt_target":"",
+            "description":"Create help",
+            "menu_candidate":"True",
+            "search":"False"
+        }
+    },
+    {
+        "model": "help.Function",
+        "pk": 4,
+        "fields": {
+            "name": "help_update",
+            "namespace": "help",
+            "target": "#",
+            "alt_target":"/help/show/",
+            "description":"Show help",
+            "menu_candidate":"False",
+            "search":"False"
+        }
+    }
+]

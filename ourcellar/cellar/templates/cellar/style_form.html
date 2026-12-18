@@ -1,0 +1,156 @@
+{% extends 'base.html' %}
+{% load help_tags %}
+
+{% load django_tables2%}
+{% load render_table from django_tables2 %}
+{% load export_url from django_tables2 %}
+{% load querystring_replace from django_tables2 %}
+{% load django_bootstrap5 %}
+{% load static %}
+
+  
+
+{% block content %}
+<div class="container">
+  {# navbar user namespace #}
+  {% navbar request.user 'cellar' %}
+</div>
+
+{# https://mdbootstrap.com/docs/standard/content-styles/colors/ #}
+<datalist id="colours">
+    <option value='#FFEBEE'></option>
+    <option value='#FFCDD2'></option>
+    <option value='#EF9A9A'></option>
+    <option value='#E57373'></option>
+    <option value='#EF5350'></option>
+    <option value='#F44336'></option>
+    <option value='#E53935'></option>
+    <option value='#D32F2F'></option>
+    <option value='#C62828'></option>
+    <option value='#B71C1C'></option>
+    <option value='#FCE4EC'></option>
+    <option value='#F8BBD0'></option>
+    <option value='#F48FB1'></option>
+    <option value='#F06292'></option>
+    <option value='#EC407A'></option>
+    <option value='#E91E63'></option>
+    <option value='#D81B60'></option>
+    <option value='#C2185B'></option>
+    <option value='#AD1457'></option>
+    <option value='#880E4F'></option>
+    <option value='#FF80AB'></option>
+    <option value='#FF4081'></option>
+    <option value='#F50057'></option>
+    <option value='#C51162'></option>
+    <option value='#F3E5F5'></option>
+    <option value='#E1BEE7'></option>
+    <option value='#CE93D8'></option>
+    <option value='#BA68C8'></option>
+    <option value='#AB47BC'></option>
+    <option value='#9C27B0'></option>
+    <option value='#8E24AA'></option>
+    <option value='#7B1FA2'></option>
+    <option value='#6A1B9A'></option>
+    <option value='#4A148C'></option>
+    <option value='#EA80FC'></option>
+    <option value='#E040FB'></option>
+    <option value='#D500F9'></option>
+    <option value='#AA00FF'></option>
+    <option value='#F9FBE7'></option>
+    <option value='#F0F4C3'></option>
+    <option value='#E6EE9C'></option>
+    <option value='#DCE775'></option>
+    <option value='#D4E157'></option>
+    <option value='#CDDC39'></option>
+    <option value='#C0CA33'></option>
+    <option value='#AFB42B'></option>
+    <option value='#9E9D24'></option>
+    <option value='#827717'></option>
+    <option value='#FFFDE7'></option>
+    <option value='#FFF9C4'></option>
+    <option value='#FFF59D'></option>
+    <option value='#FFF176'></option>
+    <option value='#FFEE58'></option>
+    <option value='#FFEB3B'></option>
+    <option value='#FDD835'></option>
+    <option value='#FBC02D'></option>
+    <option value='#F9A825'></option>
+    <option value='#F57F17'></option>
+    <option value='#FFF8E1'></option>
+    <option value='#FFECB3'></option>
+    <option value='#FFE082'></option>
+    <option value='#FFD54F'></option>
+    <option value='#FFCA28'></option>
+    <option value='#FFC107'></option>
+    <option value='#FFB300'></option>
+    <option value='#FFA000'></option>
+    <option value='#FF8F00'></option>
+    <option value='#FF6F00'></option>
+    <option value='#FFF3E0'></option>
+    <option value='#FFE0B2'></option>
+    <option value='#FFCC80'></option>
+    <option value='#FFB74D'></option>
+    <option value='#FFA726'></option>
+    <option value='#FF9800'></option>
+    <option value='#FB8C00'></option>
+    <option value='#F57C00'></option>
+    <option value='#EF6C00'></option>
+    <option value='#E65100'></option>
+    <option value='#E1F5FE'></option>
+    <option value='#B3E5FC'></option>
+    <option value='#81D4FA'></option>
+    <option value='#4FC3F7'></option>
+    <option value='#29B6F6'></option>
+    <option value='#03A9F4'></option>
+    <option value='#039BE5'></option>
+    <option value='#0288D1'></option>
+    <option value='#0277BD'></option>
+    <option value='#01579B'></option>
+    <option value='#80D8FF'></option>
+    <option value='#40C4FF'></option>
+    <option value='#00B0FF'></option>
+    <option value='#0091EA'></option>
+    <option value='#E0F7FA'></option>
+    <option value='#B2EBF2'></option>
+    <option value='#80DEEA'></option>
+    <option value='#4DD0E1'></option>
+    <option value='#26C6DA'></option>
+    <option value='#00BCD4'></option>
+    <option value='#00ACC1'></option>
+    <option value='#0097A7'></option>
+    <option value='#00838F'></option>
+    <option value='#006064'></option>
+    <option value='#84FFFF'></option>
+    <option value='#18FFFF'></option>
+    <option value='#00E5FF'></option>
+    <option value='#00B8D4'></option>
+    <option value='#E0F2F1'></option>
+    <option value='#B2DFDB'></option>
+    <option value='#80CBC4'></option>
+    <option value='#4DB6AC'></option>
+    <option value='#26A69A'></option>
+    <option value='#009688'></option>
+    <option value='#00897B'></option>
+    <option value='#00796B'></option>
+    <option value='#00695C'></option>
+    <option value='#004D40'></option>
+    <option value='#A7FFEB'></option>
+    <option value='#64FFDA'></option>
+    <option value='#1DE9B6'></option>
+    <option value='#00BFA5'></option>    
+</datalist>
+
+
+<div class="container">
+    <div>
+        <h3> {% if form.instance.pk %}Update{% else %}Create Style{% endif %} {{form.instance.name}}</h3>
+        <form method="POST">
+            <!-- Security token -->
+            {% csrf_token %}
+            {% bootstrap_form form layout="horizontal" %} 
+            <input class="btn btn-outline-primary btn-sm" type="submit" value="Submit">
+            <a class="btn btn-outline-primary btn-sm" href="{% url 'cellar:style-list' %}" >Cancel</a>
+        </form>
+    </div>
+</div>
+{% endblock content %}

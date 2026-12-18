@@ -1,0 +1,33 @@
+[
+    {
+        "model": "help.MenuItem",
+        "pk": 1,
+        "fields": {
+            "menu": 2,
+            "name": "Actions",
+            "order": 1
+        }
+    },
+    {
+        "model": "help.MenuItem",
+        "pk": 2,
+        "fields": {
+            "menu": 2,
+            "function": 1,
+            "name": "List",
+            "parent": 1,
+            "order": 1
+        }
+    },
+    {
+        "model": "help.MenuItem",
+        "pk": 3,
+        "fields": {
+            "menu": 2,
+            "function": 3,
+            "name": "Create",
+            "parent": 1,
+            "order": 2
+        }
+    }
+]

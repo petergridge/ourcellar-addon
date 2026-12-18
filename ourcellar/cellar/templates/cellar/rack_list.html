@@ -1,0 +1,91 @@
+{% extends 'base.html' %}
+{% load help_tags %}
+
+{% load django_tables2%}
+{% load render_table from django_tables2 %}
+{% load export_url from django_tables2 %}
+{% load querystring_replace from django_tables2 %}
+{% load django_bootstrap5 %}
+{% load static %}
+
+
+
+
+{% block content %}
+<div class="container">
+  {# navbar user namespace #}
+  {% navbar request.user 'cellar' %}
+</div>
+
+<div class="container">
+    <div style= "display: flex; justify-content: space-between; align-items: center" class="d-flex">
+        <h3> Racks</h3>
+        {% if can_manage_cellar %}
+        <a href="{% url 'cellar:rack-add' %}">Add new Rack</a>
+        {% endif %}
+    </div>
+
+    {% if table %}
+        {% render_table table %}
+    {% endif %}
+</div>
+
+<!-- Modal -->
+<div class="modal fade" id="deleteModal" data-bs-backdrop="static"
+     data-bs-keyboard="false" tabindex="-1" aria-labelledby="delete_item_label" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="delete_item_label">Delete</h5>
+      </div>
+
+      <form id='delete' action="" method="post">
+          {% csrf_token %}
+
+          <div class="modal-body">
+              <a id="1">text line 1</a>
+              <ul >
+                <li><a id="2">text line 2</a></li>
+                <li><a id="3">text line 3</a></li>
+                <li><a id="4">text line 4</a></li>
+            </ul>
+            {{ form }}
+          </div>
+          <div class="modal-footer">
+              <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+              <button type="submit" class="btn btn-warning" value="Confirm">Archive</button>
+          </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+{% endblock content %}
+
+{% block script %}
+<script>
+    var deleteModal = document.getElementById('deleteModal')
+    deleteModal.addEventListener('show.bs.modal', function (event) {
+      // Button that triggered the modal
+      var button = event.relatedTarget
+      // Extract info from data-bs-* attributes
+      var record = button.getAttribute('data-bs-record')
+      var recordpath = button.getAttribute('data-bs-recordpath')
+      // Update the modal's content.
+      var modalTitle = deleteModal.querySelector('.modal-title')
+      // var modalBody = deleteModal.querySelector('.modal-body')
+      var l1 = document.getElementById('1')
+      var l2 = document.getElementById('2')
+      var l3 = document.getElementById('3')
+      var l4 = document.getElementById('4')
+      var frm = document.getElementById('delete') || null;
+
+      modalTitle.textContent = 'Archive rack ' + record
+      l1.textContent = 'Are you sure you want to archive ' + record +'?'
+      l2.textContent = 'Instock inventory will be updated to Unracked'
+      l3.textContent = 'Reserved inventory will be Declined and Unracked'
+      l4.textContent = 'Reports will reflect previous activity.'
+      frm.action = recordpath 
+    })
+</script>
+{% endblock script %}

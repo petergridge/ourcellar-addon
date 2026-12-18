@@ -1,0 +1,34 @@
+[
+    {
+        "model": "help.RoleFunction",
+        "pk": 1,
+        "fields": {
+            "role": 1,
+            "function": 1
+        }
+    },
+    {
+        "model": "help.RoleFunction",
+        "pk": 2,
+        "fields": {
+            "role": 1,
+            "function": 2
+        }
+    },    
+    {
+        "model": "help.RoleFunction",
+        "pk": 3,
+        "fields": {
+            "role": 1,
+            "function": 4
+        }
+    },
+    {
+        "model": "help.RoleFunction",
+        "pk": 4,
+        "fields": {
+            "role": 2,
+            "function": 3
+        }
+    }
+]

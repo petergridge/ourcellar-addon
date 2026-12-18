@@ -1,0 +1,193 @@
+{% extends 'base.html' %}
+{% load help_tags %}
+
+{% load django_tables2%}
+{% load render_table from django_tables2 %}
+{% load export_url from django_tables2 %}
+{% load querystring_replace from django_tables2 %}
+{% load django_bootstrap5 %}
+{% load static %}
+
+
+{% load define_action %}
+
+{% block content %}
+<div class="container">
+  {% navbar request.user 'cellar' %}
+</div>
+
+<div class="container">
+    <h4>Product Allocation</h4>
+    <a class="btn btn-outline-primary btn-sm mb-2" href="{% url 'cellar:product-list' %}">Products</a>
+    <div class="btn-group btn-group-sm mb-2" role="group" aria-label="Rack action">
+        <a class="btn {% if request.GET.mode != 'unrack' %}btn-primary{% else %}btn-outline-primary{% endif %}"
+           href="{% url 'cellar:rack-productview' product.pk %}?mode=allocate"{% if request.GET.mode != 'unrack' %} aria-current="page"{% endif %}>Allocate</a>
+        <a class="btn {% if request.GET.mode == 'unrack' %}btn-primary{% else %}btn-outline-primary{% endif %}"
+           href="{% url 'cellar:rack-productview' product.pk %}?mode=unrack"{% if request.GET.mode == 'unrack' %} aria-current="page"{% endif %}>Unrack</a>
+    </div>
+</div>
+
+<div class="container">
+
+    <div style= "display: flex; justify-content: space-between; align-items: center" class="d-flex">
+        <div>
+            <ul class="nav nav-tabs">
+            {% for i in request.session.racks %}
+                {% if i.pk == request.session.rack %}
+                    <li class="nav-item">
+                        <a class="nav-link active" aria-current="Products" href="{% url 'cellar:rack-set' pk=i.pk %}?next={{ request.get_full_path|urlencode }}"><b>{{i.name}}</b></a>
+                    </li>
+                    {% else %}
+                    <li class="nav-item">
+                        <a class="nav-link" aria-current="Products" href="{% url 'cellar:rack-set' pk=i.pk %}?next={{ request.get_full_path|urlencode }}">{{i.name}}</a>
+                    </li>
+                {% endif %}
+            {% endfor %}
+            </ul>
+        </div>
+    </div>
+
+
+    
+    <div style= "display: flex; justify-content: space-between; align-items: center" class="d-flex">
+
+        {% if product.name %}
+            <h3 id="heading">{{ product.name }} {{ product.year }}, {{unracked}} not racked</h3>
+        {% else %}
+            <h3>Product not selected</h3>
+        {% endif %}
+
+    </div>
+    <div id="rack-message" class="alert alert-warning d-none" role="status"></div>
+    <table class="rack">
+
+
+    <tbody>
+        {% for cell in cells %} 
+            {% if forloop.first %}
+                {% define 1 as lastrow %}
+                <tr>
+            {% endif %}
+            {% if lastrow != cell.row %}
+                {% define cell.row as lastrow %}
+                </tr>
+                <tr>
+                <td class="disabled border-0" >{{ lastrow }}</td>
+            {% endif %}
+            {% if cell.active %}
+                <td>
+                    <div class="cell-pair">
+                        {% for slot_inventory in cell.inventories %}
+                            {% if request.GET.mode == 'unrack' and slot_inventory and slot_inventory.product_id == product.pk and slot_inventory.status == 'I' %}
+                                <button type="button" class="rack-slot active"
+                                    id="slot-{{ cell.id }}-{{ forloop.counter }}"
+                                    title="Unrack {{ slot_inventory.product }}"
+                                    aria-label="Unrack {{ slot_inventory.product }}, row {{ cell.row }}, column {{ cell.column }}, position {{ forloop.counter }}"
+                                    style="background-color: {{ slot_inventory.product.style.colour }}"
+                                    onclick="Toggle('{{ cell.id }}', '{{ product.id }}', {{ forloop.counter }}, '{% url 'cellar:cell_rack' pk=cell.id %}')"></button>
+                            {% elif slot_inventory %}
+                                <div class="rack-slot nofocus"
+                                    title="{{ slot_inventory.product }}"
+                                    style="background-color: {{ slot_inventory.product.style.colour }}"></div>
+                            {% elif request.GET.mode == 'unrack' %}
+                                <span class="rack-slot unused" title="Empty bottle position"></span>
+                            {% else %}
+                                <button type="button" class="rack-slot unused"
+                                    id="slot-{{ cell.id }}-{{ forloop.counter }}"
+                                    title="Allocate {{ product }}"
+                                    aria-label="Allocate {{ product }}, row {{ cell.row }}, column {{ cell.column }}, position {{ forloop.counter }}"
+                                    onclick="Toggle('{{ cell.id }}', '{{ product.id }}', {{ forloop.counter }}, '{% url 'cellar:cell_rack' pk=cell.id %}')"></button>
+                            {% endif %}
+                        {% endfor %}
+                    </div>
+                </td>
+            {% else %}
+                <td class="disabled border-0" ></td>
+            {% endif %}
+        {% endfor %}
+        </tr>
+        {% for n in columnsrange %}
+            {% if forloop.first %}
+                <td class="disabled border-0" ></td>
+            {% endif %}
+            <td class="disabled border-0" >{{ forloop.counter }}</td>
+        {% endfor %}   
+    </tbody>
+    </table>
+</div>
+
+{% endblock content %}
+
+{% block script %}
+
+ 
+<script type="application/javascript"> 
+
+
+    function getCookie(name) {
+        var cookieValue = null;
+        console.log('test');
+        if (document.cookie && document.cookie != '') {
+            var cookies = document.cookie.split(';');
+            for (var i = 0; i < cookies.length; i++) {
+                var cookie = jQuery.trim(cookies[i]);
+                // Does this cookie string begin with the name we want?
+                if (cookie.substring(0, name.length + 1) == (name + '=')) {
+                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                    break;
+                }
+            }
+        }
+        console.log(cookieValue);
+        return cookieValue;
+    }
+    var csrftoken = getCookie('csrftoken');
+
+    async function Toggle(cell, product_pk, slot, url) {
+
+        // const url = `cellar/rackproduct/${cell}/`;
+        console.log(url)
+        const response = await fetch(url, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+                "X-Requested-With": "XMLHttpRequest",
+                "X-CSRFToken": csrftoken,
+            },
+            body: JSON.stringify({payload: {'product_pk':product_pk, 'slot':slot, 'action': '{% if request.GET.mode == "unrack" %}unrack{% else %}allocate{% endif %}'}})
+            })
+
+        const data = await response.json()
+        const message = document.getElementById('rack-message');
+        if (data['status'] == 'OK'){
+            message.classList.add('d-none');
+            const slotElement = document.getElementById(`slot-${cell}-${slot}`);
+            if (slotElement.classList.contains('active')) {
+                slotElement.classList.remove('active');
+                slotElement.classList.add('unused');
+                slotElement.style.backgroundColor = '';
+                slotElement.title = 'Empty bottle position';
+            }else{
+                slotElement.classList.add('active');
+                slotElement.classList.remove('unused');
+                slotElement.style.backgroundColor = data['color'];
+                slotElement.title = `Unrack ${data['name']} ${data['year']}`;
+            } 
+            slotElement.disabled = true;
+            slotElement.setAttribute('aria-label', slotElement.title);
+            const badge = document.getElementById('badgeunracked');
+            if (badge) {
+                badge.textContent = data['badgeunracked'];
+            }
+            document.getElementById('heading').textContent = data['name'] + ' ' + data['year'] + ', ' + data['unracked'] + ' not racked';
+        } else {
+            message.textContent = data['status'] == 'NA'
+                ? 'No unracked bottles are available.'
+                : 'This position has changed. Refresh the rack and try again.';
+            message.classList.remove('d-none');
+        }
+    };
+
+</script>
+
+{% endblock script %}

@@ -1,0 +1,10 @@
+[
+    {
+        "model": "help.ExtendRole",
+        "pk": 1,
+        "fields": {
+            "role": 2,
+            "extends": 1
+        }
+    }
+]

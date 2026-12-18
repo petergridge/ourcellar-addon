@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% load help_tags %}
+{% load static %} 
+
+{% block link %}
+<link rel="stylesheet" href="{% static 'css/mdx.css' %}">
+{% endblock %}
+
+{% load django_bootstrap5 %}
+{% bootstrap_messages %}
+
+{% block title %}List Help{% endblock %}
+
+{% block content %}
+<div class="container">
+  {% if user.is_authenticated %}
+  {# navbar user namespace #}
+  {% navbar request.user 'help' %}
+  {% endif %}
+</div>
+<div class="container">
+  <div class="markdownx-preview">
+    <p>{{ help_text|safe }}</p>
+  </div>
+</div>
+{% endblock %}
+{% block script %}
+<script>
+  //Create the copy button below each code highlight box
+  function CopyToClipboard(params) {
+    const codeContainer = document.getElementsByClassName('codehilite');
+    for (const item of codeContainer) {
+      //Finde the <code> in the codehilite <div>
+      const code = item.getElementsByTagName('code')[0];
+      //Create a button element 
+      const button = document.createElement('button');
+      button.className = 'copy-btn';
+      button.classList.add('btn', 'btn-sm', 'btn-outline-primary')
+      //assign the on click funtion
+      button.onclick = function () {
+        //create a text area to hold the text
+        const el = document.createElement('textarea');
+        //get the text
+        el.value = code.textContent;
+        document.body.appendChild(el);
+        // select and copy
+        el.select();
+        document.execCommand('copy');
+        //clean up
+        document.body.removeChild(el);
+        //indicate the copy was successful
+        button.className = ""
+        button.classList.add('btn', 'btn-sm', 'btn-success')
+        //set it back to default after a second 
+        setTimeout(() => {
+          button.className = ""
+          button.classList.add('btn', 'btn-sm', 'btn-outline-primary')
+        }, 1000);
+      };
+      //add the button within the <code> block
+      code.append(button);
+    }
+    //now process the buttons to add icon
+    const buttonContainer = document.getElementsByClassName('copy-btn');
+    for (const item of buttonContainer) {
+      const icon = document.createElement('i');
+      icon.classList.add('fa', 'fa-copy')
+      item.append(icon);
+    }
+  }
+
+  CopyToClipboard();
+</script>
+{% endblock %}
+
+</html>

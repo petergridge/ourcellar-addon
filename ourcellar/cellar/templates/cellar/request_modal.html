@@ -1,0 +1,27 @@
+
+<div class="modal fade" id="cartmodal" tabindex="-1" aria-labelledby="ModalLabel" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>Products are not reserved until the request is finalised</p>
+        <form action="cellar/request/continue/" method="get" target="_self">
+            <input type="hidden" id="sessioncart" value="[]">
+            <input class="btn btn-outline-primary btn-sm" type="submit" name="action" value="Finalise">
+            <input class="btn btn-outline-primary btn-sm" type="submit" name="action" value="Clear">
+            <button type="button" class="btn btn-outline-primary btn-sm" data-bs-dismiss="modal" aria-label="Close">Close</button>
+            <br><br>
+            <div class="container">
+              <table class="table table-striped">
+              <tbody>
+                <div id="carthtml"></div>
+              </tbody>
+              </table>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>

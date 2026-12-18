@@ -1,0 +1,5 @@
+{% load help_tags %}
+{% if  request.user|lower != request.session.owner|lower %}
+    <!-- <a href="{{href}}{{record.id}}" class="{{style}}" data-bs-toggle="tooltip" data-bs-placement="top" title="{{tooltip}}">{{label}}</a> -->
+    {% a_button_tag 'cellar' url label record.id %}
+{% endif %}

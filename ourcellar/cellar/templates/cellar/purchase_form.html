@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% load help_tags %}
+
+{% load django_tables2%}
+{% load render_table from django_tables2 %}
+{% load export_url from django_tables2 %}
+{% load querystring_replace from django_tables2 %}
+{% load django_bootstrap5 %}
+{% load static %}
+
+
+{% block content %}
+<div class="container">
+  {# navbar user namespace #}
+  {% navbar request.user 'cellar' %}
+</div>
+
+<div class="container">
+
+    <h3> {% if form.instance.pk %}Updating Purchase{% else %}Purchasing{% endif %}</h3>
+    <form method="POST">
+        {% csrf_token %}
+        {% bootstrap_form form layout="horizontal" %} 
+        {% if form.instance.pk %}
+            <input class="btn btn-outline-primary btn-sm" type="submit" value="Submit">
+            <a class="btn btn-outline-primary btn-sm" href="{% url 'cellar:purchase-list' %}" >Cancel</a>
+        {% else %}
+            <input class="btn btn-outline-primary btn-sm" type="submit" value="Submit">
+            <a class="btn btn-outline-primary btn-sm" href="{% url 'cellar:product-list' %}" >Cancel</a>    
+        {% endif %}
+    </form>
+</div>
+{% endblock content %}

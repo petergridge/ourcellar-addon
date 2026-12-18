@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{# load help_tags #}
+{% load django_bootstrap5 %}
+{% bootstrap_messages %}
+
+{% block title %}Cellar User{% endblock %}
+
+{% block content %}
+<div class="container">
+  {# navbar user namespace #}
+  {% navbar request.user 'cellar' %}
+</div>
+<div class="container">
+    <h3> {% if form.instance.pk %}Update{% else %}Add {% endif %} User {{ form.instance.user }}</h3>
+    <form method="POST">
+        <!-- Security token -->
+        {% csrf_token %}
+        {% bootstrap_form form layout="horizontal" %} 
+        <input class="btn btn-outline-primary btn-sm" type="submit" value="Submit">
+        <a class="btn btn-outline-primary btn-sm" href="{% url 'cellar:cellaruser-list' %}" >Cancel</a>
+    </form>
+</div>
+{% endblock content %}

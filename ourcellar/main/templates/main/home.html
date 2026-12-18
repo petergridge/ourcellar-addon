@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% load help_tags %}
+{% load django_bootstrap5 %}
+{% bootstrap_messages %}
+
+{% block title %}Home{% endblock %}
+
+{% block content %}
+<div class="container">
+
+
+
+  <div class="row">
+    <div class="col-sm-6">
+      <div class="card">
+        <div class="card-body">
+          <h5 class="card-title">Timesheet reconciliation</h5>
+          <p class="card-text">Record and reconcile staff timesheets.</p>
+          {% a_button2_tag 'timesheet' 'home' 'Go' request.session.role %}
+        </div>
+      </div>
+    </div>
+
+    <div class="col-sm-6">
+      <div class="card">
+        <div class="card-body">
+          <h5 class="card-title">Help Sub System</h5>
+          <p class="card-text">Create markdown help.</p>
+          {% a_button2_tag 'help' 'help_list' 'Go' request.user.id %}
+        </div>
+      </div>
+    </div>
+
+
+    <div class="col-sm-6">
+      <div class="card">
+        <div class="card-body">
+          <h5 class="card-title">Mental Healt Establishments</h5>
+          <p class="card-text">Data collection for MHE</p>
+          {% a_button2_tag 'mhe' 'home' 'Go' request.session.role %}
+        </div>
+      </div>
+    </div>
+    <div class="col-sm-6">
+      <div class="card">
+        <div class="card-body">
+          {% if user.is_authenticated %}
+          <h5 class="card-title">Log out</h5> <h6>{{ request.user.username }}-{{ request.user.first_name }} {{ request.user.last_name }}</h6>
+          <form action="{% url 'logout' %}" method="post">
+            {% csrf_token %}
+            <button class="btn btn-outline-primary btn-sm" href="{% url 'main:logout' %}">Log Out</button>
+          </form>
+          {% else %}
+          <h5 class="card-title">Log In</h5>
+          <p>You are not logged in</p>
+          <a class="btn btn-outline-primary btn-sm" href="{% url 'login' %}">Log In</a>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    {% if user.is_staff %}
+    <div class="col-sm-6">
+      <div class="card">
+        <div class="card-body">
+          <h5 class="card-title">Administration</h5>
+          <p class="card-text">Django administrative functions</p>
+          {% if user.is_staff %}
+          <a class="btn btn-outline-primary btn-sm" href="\admin">Go</a>
+          <a></a>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% load django_bootstrap5 %}
+
+{% block navbar %}
+    {% include "cellar/navbar.html" with search='FALSE' %}
+{% endblock navbar %}
+
+{% block content %}
+
+<div class="container">
+    <div style= "display: flex; justify-content: space-between; align-items: center" class="d-flex">
+        <form method="post">
+            {% csrf_token %}
+            <p>Are you sure you want to delete "{{ object }}"?</p>
+            <input class="btn btn-outline-primary btn-sm" type="submit" name='delete' value="Confirm">
+            <input class="btn btn-outline-primary btn-sm" type="submit" name='cancel' value="Cancel">
+        </form>
+    </div>
+</div>
+{% endblock content %}

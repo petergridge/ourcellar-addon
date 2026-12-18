@@ -1,0 +1,225 @@
+{% load static %}
+
+<html>
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <base href="{% if request.META.SCRIPT_NAME %}{{ request.META.SCRIPT_NAME }}/{% else %}/{% endif %}">
+        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+        <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+
+        <!-- <script src="{% static 'cartmodal.js' %}"></script> -->
+        <script
+        type="text/javascript"
+        src='{% static "django_tables2_column_shifter/js/django_tables2_column_shifter.min.js" %}'>
+        </script>
+
+
+        <style type="text/css">
+
+            div.cell {
+                box-sizing: border-box;
+                width: 22px;
+                height: 22px;
+                padding: 0;
+                border: 2px solid grey;
+            }
+            div.active {
+                box-shadow: 1px 1px grey;
+                border-radius: 13px;
+            }
+
+            div.unused {
+                background-color: lightgrey;
+                border-radius: 5px;
+            }
+
+            div.nofocus {
+                background-color: lightgrey;
+                border-radius: 13px;
+            }
+
+            .rack table {
+                padding: 2px;
+
+            }
+            
+            .rack td.black {
+                background-color: #000;
+
+            }
+            .rack td.enabled {
+
+                background-color: #e3dddd;
+                /* border: 1px solid black; */
+                width: 20px;
+                height: 20px;
+                table-layout:fixed;
+                padding: 1px;
+            }
+            .rack td.highlighted {
+
+                background-color: #ed0808;
+                /* border: 1px solid rgb(0, 0, 0); */
+                width: 20px;
+                height: 20px;
+                table-layout:fixed;
+                padding: 1px;
+            }
+            .rack td.colored {
+
+                /* border: 1px solid rgb(0, 0, 0); */
+                width: 20px;
+                height: 20px;
+                table-layout:fixed;
+                padding: 1px;
+            }
+            .rack td.used {
+                background-color: #0d2757;
+                /* border: 1px solid rgb(0, 0, 0); */
+                width: 20px;
+                height: 20px;
+                table-layout:fixed;
+                padding: 1px;
+            }
+ 
+            .rack td {
+                background-color: #ffffff;
+                /* border: 1px solid black; */
+                width: 20px;
+                height: 20px;
+                table-layout:fixed;
+                padding: 1px;
+            }
+
+            .select2-container{
+                width: 100% !important;
+            }
+            .control-label {
+                width: 100%;
+            }
+
+            .modaltable table {
+                border: 3px solid black;
+                padding: 1px;          
+            }
+            .modaltable th {
+                border: 1px solid black;
+                padding: 1px;
+                padding-left: 5x;
+                padding-right: 5px;            
+            }
+            .modaltable td {
+                border: 1px solid black;
+                padding: 1px;
+                padding-left: 5px;
+                padding-right: 5px;            
+            }
+
+            .table-container.table-responsive {
+                max-height: 70vh;
+                overflow: auto;
+            }
+
+            .table-container thead th {
+                position: sticky;
+                top: 0;
+                z-index: 2;
+                background: #fff;
+            }
+
+            .rack .search-match {
+                outline: 3px solid #198754;
+                outline-offset: 1px;
+            }
+
+            .rack .search-dim {
+                opacity: 0.2;
+            }
+
+            .rack .cell-pair {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: 2px;
+                width: 22px;
+                height: 22px;
+            }
+
+            .rack .rack-slot {
+                box-sizing: border-box;
+                flex: 0 0 10px;
+                width: 10px;
+                height: 22px;
+                padding: 0;
+                border: 1px solid #6c757d;
+                border-radius: 4px;
+            }
+
+            .rack button.rack-slot {
+                cursor: pointer;
+            }
+
+            .rack .rack-slot.unused {
+                background-color: #f1f3f5;
+            }
+
+            .rack .rack-slot.nofocus {
+                cursor: not-allowed;
+                opacity: 0.65;
+            }
+
+        </style>
+
+        {% load django_bootstrap5 %}
+        {% bootstrap_css %}
+        {% bootstrap_javascript %}
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script>
+
+    </head>
+    <body> 
+
+        {{ static }}
+        {% block navbar %}{% endblock navbar %}
+        {% block content %}{% endblock content %}
+    <script>
+
+    function getCookie(name) {
+        var cookieValue = null;
+        if (document.cookie && document.cookie != '') {
+            var cookies = document.cookie.split(';');
+            for (var i = 0; i < cookies.length; i++) {
+                var cookie = jQuery.trim(cookies[i]);
+                // Does this cookie string begin with the name we want?
+                if (cookie.substring(0, name.length + 1) == (name + '=')) {
+                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                    break;
+                }
+            }
+        }
+        return cookieValue;
+    }
+
+    async function Request(product,user,volume) {
+        const formData = {user: user, volume: volume}
+        const url = `cellar/request/product/${product}/`;
+
+        const response = await fetch(url, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+                "X-Requested-With": "XMLHttpRequest",
+                "X-CSRFToken": getCookie('csrftoken'),
+            },
+            body: JSON.stringify({payload: formData})
+            })
+        const data = await response.json()
+        location.reload();
+        document.getElementById('cartli').removeAttribute("hidden");
+    }
+
+    </script>
+    {% block script %}{% endblock script %}
+
+    </body>
+</html>

@@ -1,0 +1,23 @@
+
+{% extends "base.html" %}
+{% load help_tags %}
+{% load django_bootstrap5 %}
+{% bootstrap_messages %}
+
+{% block title %}Confirm Delete{% endblock %}
+
+{% block content %}
+<div class="container">
+  {# navbar user namespace #}
+  {% navbar request.user 'cellar' %}
+</div>
+<form method="post">{% csrf_token %}
+    
+    <p>Are you sure you want to revoke "{{ object }}"?</p>
+    
+    <input class="btn btn-outline-primary btn-sm" type="submit" value="Confirm">
+    <input class="btn btn-outline-primary btn-sm" type="submit" value="Cancel">
+    <a class="btn btn-outline-primary btn-sm" href="{% url 'cellar:cellaruser-list' %}" >Cancel</a>
+</form>
+
+{% endblock content %}

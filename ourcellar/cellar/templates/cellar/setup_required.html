@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+
+{% block title %}Set up OurCellar{% endblock %}
+
+{% block content %}
+<main class="container py-4">
+    <h1>Set up OurCellar</h1>
+    <p>No active rack exists yet. Create a cellar and an active rack in Django administration, then reload this page.</p>
+    <a class="btn btn-primary" href="{% url 'admin:index' %}">Open Django administration</a>
+</main>
+{% endblock %}

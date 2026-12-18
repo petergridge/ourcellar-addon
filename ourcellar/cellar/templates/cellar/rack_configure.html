@@ -1,0 +1,174 @@
+{% extends 'base.html' %}
+{% load help_tags %}
+
+{% load django_tables2%}
+{% load render_table from django_tables2 %}
+{% load export_url from django_tables2 %}
+{% load querystring_replace from django_tables2 %}
+{% load django_bootstrap5 %}
+{% load static %}
+
+{% load define_action %}
+
+{% block title %}Configure Rack{% endblock %}
+
+{% block content %}
+<div class="container">
+  {# navbar user namespace #}
+  {% navbar request.user 'cellar' %}
+</div>
+
+<div class="container">
+  <h4>Configure Rack</h4>
+</div>
+
+<form  method="POST" autocomplete="off" id="submit" name="submit">
+    <!-- Security token -->
+    {% csrf_token %}
+    <div class="container">
+        <div style= "display: flex; justify-content: space-between; align-items: center" class="d-flex">
+            <div>
+                {% url 'cellar:rack-configure' as configure_url %}
+                <ul class="nav nav-tabs">
+                {% for i in request.session.racks %}
+                    {% if i.pk == request.session.rack %}
+                        <li class="nav-item">
+                            <a class="nav-link active bold" aria-current="Products" href="{% url 'cellar:rack-set' pk=i.pk %}?next={{ configure_url|urlencode }}"><b>{{i.name}}</b></a>
+                        </li>
+                        {% else %}
+                        <li class="nav-item">
+                            <a class="nav-link" aria-current="Products" href="{% url 'cellar:rack-set' pk=i.pk %}?next={{ configure_url|urlencode }}">{{i.name}}</a>
+                        </li>
+                    {% endif %}
+                {% endfor %}
+                </ul>
+            </div>
+        </div>
+    
+        <!-- <div style= "display: flex; justify-content: space-between; align-items: center " class="d-flex border border-1 rounded">
+            <ul class="nav nav-tabs">
+            <li class="nav-item">
+              <a class="nav-link" aria-current="Products" href="{% url 'cellar:rack-inventoryview' %}">View
+               </a>
+            </li>
+            <li class="nav-item">
+              <a class="nav-link" href="{% url 'cellar:request-pick' %}">Pick
+                <span class="badge rounded-pill bg-success border-light" data-bs-toggle="tooltip" data-bs-placement="top" title="Reserved bottles to be picked">
+                    {{badgereserved}}
+                </span>
+              </a>
+            </li>
+            <li class="nav-item">
+              <a class="nav-link  active" href="{% url 'cellar:rack-configure' %}"><b>Configure</b></a>
+            </li>
+          </ul>
+        </div> -->
+
+        <div class="container border border-1 rounded">
+
+            <a class="btn btn-outline-success btn-sm" onclick="PostAction('ar', '{{cell.id}}')" >+Row</a>
+            <button type="button" class="btn btn-outline-danger btn-sm" onclick="PostAction('dr', '')" {% if not can_remove_row %}disabled{% endif %}>-Row</button>
+            <a class="btn btn-outline-success btn-sm" onclick="PostAction('ac', '{{cell.id}}')">+Column</a>
+            <button type="button" class="btn btn-outline-danger btn-sm" onclick="PostAction('dc', '')" {% if not can_remove_column %}disabled{% endif %}>-Column</button>
+
+            <table class="rack rounded">
+                <tbody>
+                    </tr>
+                    {% for cell in cells %} 
+
+                        {% if forloop.first %}
+                            {% define 1 as lastrow %}
+                            <tr> 
+                        {% endif %}
+                        {% if lastrow != cell.row %}
+                            {% define cell.row as lastrow %}
+                            </tr>
+                            <tr>
+                            <td class="disabled border-0" >{{ lastrow }}</td>
+                        {% endif %}
+                        {% if cell.active %}
+                        <!-- <td class="border rack" onclick="PostAction('toggle', '{{cell.id}}')"></td> -->
+                        <td class="border rack" id={{cell.id}} onclick="Toggle('{{cell.id}}')"></td>
+                        {% else %}  
+                        <!-- <td class="border black rack" onclick="PostAction('toggle', '{{cell.id}}')"></td> -->
+                        <td class="border black rack" id={{cell.id}} onclick="Toggle('{{cell.id}}')"></td>
+                        {% endif %}
+                    {% endfor %}
+                    </tr>
+                    {# create column numbers #}
+                    <tr>
+                    {% for n in columnsrange %}
+                        {% if forloop.first %}
+                            <td class="disabled border-0" ></td>
+                        {% endif %}
+                        <td class="disabled border-0" >{{ forloop.counter }}</td>
+                    {% endfor %}            
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <input type="hidden" name="action"  id="action">
+    <input type="hidden" name="cellid"  id="cellid">
+
+</form>
+
+{% endblock content %}
+
+{% block script %}
+<script> 
+    function PostAction(action,cell) {
+        document.getElementById('action').value = action;
+        document.getElementById('cellid').value = cell;
+        document.getElementById('submit').submit();
+    }
+
+    // Toggle the cell and send AJAX call to update the DB
+    function Toggle(cell) {
+        if ( document.getElementById(cell).classList.contains('black') ) {
+            document.getElementById(cell).classList.remove('black');
+        }else{
+            document.getElementById(cell).classList.add('black');
+        }        // get the values from the form fields
+        const formData = {};
+        const Url = `cellar/configuration/${cell}/`;
+        putToggleRacked(Url, formData);
+    };
+
+
+    function getCookie(name) {
+        var cookieValue = null;
+        if (document.cookie && document.cookie != '') {
+            var cookies = document.cookie.split(';');
+            for (var i = 0; i < cookies.length; i++) {
+                var cookie = jQuery.trim(cookies[i]);
+                // Does this cookie string begin with the name we want?
+                if (cookie.substring(0, name.length + 1) == (name + '=')) {
+                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                    break;
+                }
+            }
+        }
+        return cookieValue;
+    }
+    var csrftoken = getCookie('csrftoken');
+
+    function putToggleRacked(url, payload) {
+    fetch(url, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": csrftoken,
+      },
+      body: JSON.stringify({payload: payload})
+    })
+    .then(response => response.json())
+    .then(data => {
+      console.log(data);
+    });
+  }
+</script>
+
+
+{% endblock script %}

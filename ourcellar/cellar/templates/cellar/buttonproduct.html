@@ -1,0 +1,43 @@
+{% load help_tags %}
+{% if can_manage_cellar %}
+<button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal"
+  data-bs-target="#productActionsModal" data-product-id="{{ record.id }}"
+  data-product-name="{{ record.name }}" data-product-year="{{ record.year }}"
+  aria-label="Actions for {{ record.name }} {{ record.year }}" title="Product actions">
+  <i class="bi bi-three-dots" aria-hidden="true"></i>
+</button>
+<template id="product-actions-{{ record.id }}">
+  {% if archived == True %}
+  <form action="{% url 'cellar:product-restore' record.id %}" method="post">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-outline-primary btn-sm w-100">Restore</button>
+  </form>
+  {% else %}
+  <div class="d-grid gap-2">
+    {% a_tag 'cellar' 'purchase-add' record.id 'Purchase' 'btn btn-outline-primary btn-sm' %}
+    {% if record.unracked != 0 %}
+    {% a_tag 'cellar' 'rack-productview' record.id 'Rack Product' 'btn btn-outline-primary btn-sm' %}
+    {% endif %}
+    {% if record.instock > 0 %}
+    <a class="btn btn-outline-primary btn-sm" href="{% url 'cellar:rack-productview' record.id %}?mode=unrack">Unrack bottles</a>
+    {% endif %}
+    {% a_tag 'cellar' 'purchase-list' record.id 'List purchases' 'btn btn-outline-primary btn-sm' %}
+    {% a_tag 'cellar' 'product-copy' record.id 'Copy product' 'btn btn-outline-primary btn-sm' %}
+    {% if record.unracked == 0 and record.instock == 0 and record.reserved == 0 %}
+    <button type="button" class="btn btn-outline-danger btn-sm" data-bs-toggle="modal" data-bs-target="#deleteModal"
+      data-bs-recordname="{{ record.name }}" data-bs-recordyear="{{ record.year }}"
+      data-bs-recordpath="{% url 'cellar:product-delete' record.id %}">Archive Product</button>
+    {% endif %}
+  </div>
+  {% if record.instock > 0 %}
+  <form class="product-reserve-form mt-3" data-product-id="{{ record.id }}" data-user-id="{{ request.user.id }}">
+    <label class="form-label" for="reserve-volume">Reserve bottles</label>
+    <div class="input-group input-group-sm">
+      <input id="reserve-volume" class="form-control" type="number" name="volume" min="1" max="{{ record.instock }}" value="1" required>
+      <button type="submit" class="btn btn-outline-primary">Reserve</button>
+    </div>
+  </form>
+  {% endif %}
+  {% endif %}
+</template>
+{% endif %}

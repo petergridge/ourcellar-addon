@@ -1,0 +1,20 @@
+[
+    {
+        "model": "help.HelpPage",
+        "pk": 1,
+        "fields": {
+            "help_ref": "help_create",
+            "namespace": "help",
+            "help_text": "#Create Help"
+        }
+    },
+    {
+        "model": "help.HelpPage",
+        "pk": 2,
+        "fields": {
+            "help_ref": "help_list",
+            "namespace": "help",
+            "help_text": "#List Help"
+        }
+    }
+]

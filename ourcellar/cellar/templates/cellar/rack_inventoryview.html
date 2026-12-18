@@ -1,0 +1,283 @@
+{% extends 'base.html' %}
+{% load help_tags %}
+
+{% load django_tables2%}
+{% load render_table from django_tables2 %}
+{% load export_url from django_tables2 %}
+{% load querystring_replace from django_tables2 %}
+{% load django_bootstrap5 %}
+{% load static %}
+
+{% load define_action %}
+
+{% block title %}Rack View{% endblock %}
+
+{% block content %}
+<style>
+    .rack .inventory-cell {
+        border-radius: 2px;
+        box-shadow: 0 0 0 1px #495057;
+    }
+</style>
+<div class="container">
+  {% navbar request.user 'cellar' %}
+</div>
+
+<div class="container">
+  <h4>View Rack</h4>
+</div>
+<div class="container">
+    <form method="get" class="d-flex gap-2 my-3" role="search">
+        <label class="visually-hidden" for="inventory-search">Search inventory</label>
+        <input id="inventory-search" class="form-control" type="search" name="ex"
+            value="{{ request.GET.ex }}" placeholder="Name, year, or style in this rack">
+        <button class="btn btn-outline-primary" type="submit">Search</button>
+        {% if request.GET.ex %}
+        <a class="btn btn-outline-secondary" href="{{ request.path }}">Clear</a>
+        {% endif %}
+    </form>
+</div>
+<form  method="POST" autocomplete="off" id="submit" name="submit">
+
+    <!-- Security token -->
+    {% csrf_token %}
+<div class="container">
+
+    <div style= "display: flex; justify-content: space-between; align-items: center" class="d-flex">
+        <div>
+            <ul class="nav nav-tabs">
+            {% for i in request.session.racks %}
+                {% if i.pk == request.session.rack %}
+                    <li class="nav-item">
+                        <a class="nav-link active" aria-current="Products" href="{% url 'cellar:rack-set' pk=i.pk %}?next={{ request.get_full_path|urlencode }}"><b>{{i.name}}</b></a>
+                    </li>
+                    {% else %}
+                    <li class="nav-item">
+                        <a class="nav-link" aria-current="Products" href="{% url 'cellar:rack-set' pk=i.pk %}?next={{ request.get_full_path|urlencode }}">{{i.name}}</a>
+                    </li>
+                {% endif %}
+            {% endfor %}
+            </ul>
+        </div>
+        {% if requests|length > 0 %}
+        <div class="row mb-3">
+            <label for="RequestSelect">Pick lists</label>
+            <select class="form-control" id="RequestSelect" onchange="Pick(this.value)">
+              <option>-----</option>
+              {% for request in requests %}
+              <option value="{{ request.request }}">Pick list {{ request.request }}</option>
+              {% endfor %}
+            </select>
+        </div>
+        {% endif %}
+    </div>
+
+    <div>
+    <table class="rack">
+        <tbody>
+            {% for cell in cells %} 
+                {% if forloop.first %}
+                    {% define 1 as lastrow %}
+                    <tr>
+                {% endif %}
+                {% if lastrow != cell.row %}
+                    {% define cell.row as lastrow %}
+                    </tr>
+                    <tr>
+                    <td class="disabled border-0" >{{ lastrow }}</td>
+                {% endif %}
+                {% if cell.active %}
+
+                    {% if cell.inventory or cell.inventory2 %}
+                        <td data-bs-toggle="tooltip" data-bs-placement="top" title="{% if cell.inventory %}{{ cell.inventory.product }}{% else %}{{ cell.inventory2.product }}{% endif %}">
+                            <div class="cell-pair inventory-cell{% if search_query %}{% if cell.pk in matching_cell_ids %} search-match{% else %} search-dim{% endif %}{% endif %}"
+                                id="{{ cell.id }}"
+                                data-bs-toggle="modal"
+                                data-bs-target="#infoModal"
+                                onclick="Info('{{ cell.id }}', '{{ request.user.id }}')">
+                                {% for slot_inventory in cell.inventories %}
+                                    {% if slot_inventory %}
+                                    <span id="slot-{{ cell.id }}-{{ forloop.counter }}" class="rack-slot active" title="{{ slot_inventory.product }}" style="background-color: {{ slot_inventory.product.style.colour }}"></span>
+                                    {% else %}
+                                    <span id="slot-{{ cell.id }}-{{ forloop.counter }}" class="rack-slot unused" title="Empty bottle position"></span>
+                                    {% endif %}
+                                {% endfor %}
+                            </div>
+                    {% else %}
+                        <td  >
+                            <div class="cell unused"></div>
+                    {% endif %}
+                    </td>
+                {% else %}
+                    <td > </td>
+                {% endif %} 
+            {% endfor %}
+            </tr>
+            {% for n in columnsrange %}
+                {% if forloop.first %}
+                    <td class="disabled border-0" ></td>
+                {% endif %}
+                <td class="disabled border-0" >{{ forloop.counter }}</td>
+            {% endfor %}   
+        </tbody>
+    </table>
+</div>
+</div>
+<input type="hidden" name="rack"   id="rack">
+<input type="hidden" name="action" id="action">
+<input type="hidden" name="cellid" id="cellid">
+</form>
+
+<!-- Modal -->
+<div class="modal fade" id="infoModal" data-bs-backdrop="static"
+     data-bs-keyboard="false" tabindex="-1" aria-labelledby="info_item_label" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div id="modal-header" 
+           style="display: block; padding: 1rem 1rem; 
+                  border-bottom: 1px solid #dee2e6; 
+                  border-top-left-radius: calc(.3rem - 1px); 
+                  border-top-right-radius: calc(.3rem - 1px);"
+      >
+        <!--Populate from javascript-->
+      </div>
+
+      <form id='info' action="" method="post">
+          {% csrf_token %}
+          <div class="modal-body">
+              <div id="csr" class="container d-flex" style="margin-top: 5px;" ></div>
+            {{ form }}
+          </div>
+          <div class="modal-footer" id="footer">
+              <button type="button" id="closebtn" class="btn btn-primary" data-bs-dismiss="modal">Close</button>
+          </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+{% endblock content %}
+{% block script %}
+<script> 
+
+    async function Info(cell,user,request_enabled) {
+        const url = `cellar/info/${cell}/`;
+        const modalHeader = document.getElementById("modal-header");
+        modalHeader.replaceChildren();
+        document.getElementById("csr").replaceChildren();
+
+        let data;
+        try {
+            const response = await fetch(url, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: {
+                    "X-Requested-With": "XMLHttpRequest",
+                    "X-CSRFToken": getCookie('csrftoken'),
+                },
+                body: JSON.stringify({payload: {'cell': cell}})
+            });
+            if (!response.ok) {
+                throw new Error("Details request failed");
+            }
+            data = await response.json();
+        } catch (error) {
+            modalHeader.textContent = "Unable to load item details.";
+            return;
+        }
+
+        const items = data.items || [data];
+        for (const item of items) {
+            const row = document.createElement("div");
+            row.className = "d-flex align-items-center justify-content-between gap-3 mb-2";
+            const details = document.createElement("div");
+            details.className = "flex-grow-1";
+            details.style.minWidth = "0";
+            details.style.overflowWrap = "anywhere";
+            const title = document.createElement(item.url ? "a" : "h4");
+            title.className = "h6 mb-1";
+            title.textContent = `${item.name} - ${item.year}`;
+            if (item.url) {
+                title.href = item.url;
+                title.target = "_blank";
+                title.rel = "noopener noreferrer";
+            }
+            details.append(title);
+            const summary = document.createElement("div");
+            summary.textContent = [item.style, item.reserved].filter(Boolean).join(" | ");
+            details.append(summary);
+            row.append(details);
+            if ({{ can_manage_cellar|yesno:"true,false" }} && item.reserved === "In Stock") {
+                const pickButton = document.createElement("button");
+                pickButton.type = "button";
+                pickButton.className = "btn btn-warning btn-sm flex-shrink-0";
+                pickButton.textContent = "Pick";
+                pickButton.setAttribute("aria-label", `Pick ${item.name}, slot ${item.slot}`);
+                pickButton.addEventListener("click", () => Toggle(cell, user, item.slot));
+                row.append(pickButton);
+            }
+            modalHeader.append(row);
+        }
+
+        const renderDetailsTable = (containerId, headers, rows) => {
+            const container = document.getElementById(containerId);
+            container.replaceChildren();
+            if (!rows.length) return;
+            const table = document.createElement("table");
+            table.className = "table";
+            const head = table.createTHead().insertRow();
+            for (const header of headers) {
+                const cell = document.createElement("th");
+                cell.textContent = header;
+                head.append(cell);
+            }
+            const body = table.createTBody();
+            for (const row of rows) {
+                const tableRow = body.insertRow();
+                for (const value of row) {
+                    tableRow.insertCell().textContent = value ?? "";
+                }
+            }
+            container.append(table);
+        };
+
+        const regionRows = items
+            .filter((item) => item.country || item.state || item.region)
+            .map((item) => [item.name, item.country, item.state, item.region]);
+        renderDetailsTable("csr", ["Product", "Country", "State", "Region"], regionRows);
+
+    }
+
+     // Toggle the cell when picked directly and send AJAX call to update the DB
+    async function Toggle(cell,user,slot) {
+        const slotElement = document.getElementById(`slot-${cell}-${slot}`);
+        if (slotElement && slotElement.classList.contains('active') ) {
+
+            const url = `cellar/pick/${cell}/`;
+
+            const response = await fetch(url, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: {
+                    "X-Requested-With": "XMLHttpRequest",
+                    "X-CSRFToken": getCookie('csrftoken'),
+                },
+                body: JSON.stringify({payload: {user: user, slot: slot}})
+                })
+
+            const data = await response.json()
+            if (data['status'] == 'OK'){
+                slotElement.classList.remove('active');
+                slotElement.style = '';
+                slotElement.classList.add('unused');
+            }
+            document.getElementById('closebtn').click()
+        } 
+    };
+
+    async function Pick(reservation) {
+        window.location.assign( 'cellar/request/pick/' + reservation );
+    }
+
+</script>
+{% endblock script %}

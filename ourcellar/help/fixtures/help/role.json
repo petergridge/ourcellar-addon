@@ -1,0 +1,24 @@
+[
+    {
+        "model": "help.Role",
+        "pk": 1,
+        "fields": {
+            "name": "User",
+            "namespace": "help",
+            "description": "#List Help",
+            "menu":2, 
+            "home":1 
+        }
+    },
+    {
+        "model": "help.Role",
+        "pk": 2,
+        "fields": {
+            "name": "Super User",
+            "namespace": "help",
+            "description": "#List Help",
+            "menu":2,
+            "home":1
+        }
+    }
+]

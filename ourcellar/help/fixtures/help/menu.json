@@ -1,0 +1,22 @@
+[
+    {
+        "model": "help.Menu",
+        "pk": 1,
+        "fields": {
+            "name": "Main Menu",
+            "description": "Menu for common entry page",
+            "brand": "InforMH",
+            "brand_target":"main:home"
+        }
+    },
+    {
+        "model": "help.Menu",
+        "pk": 2,
+        "fields": {
+            "name": "Help Menu",
+            "description": "Menu for maintaining help pages",
+            "brand": "Help",
+            "brand_target":"help:help_list"
+        }
+    }
+]

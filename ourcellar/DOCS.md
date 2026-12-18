@@ -1,0 +1,20 @@
+# OurCellar
+
+OurCellar is a wine-cellar inventory and rack management add-on. Open its web
+interface from the Home Assistant sidebar after starting the add-on.
+
+## Configuration
+
+- `allowed_hosts`: Comma-separated hostnames or IP addresses used to reach the
+  application. Defaults include localhost and common Home Assistant hostnames.
+- `admin_username`: Username for the initial administrator.
+- `admin_password`: Strong password used when creating the initial
+  administrator. Changing this option does not reset an existing password.
+
+The add-on runs database migrations at startup and keeps its database,
+generated secret key, and uploaded files in persistent `/data` storage. Back up
+the add-on before upgrading. Existing local add-on data is not automatically
+transferred when installing from a repository.
+
+The sidebar uses Home Assistant ingress. Port 8000 is also available on the
+local network; do not expose it directly to the internet.

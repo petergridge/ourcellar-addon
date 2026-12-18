@@ -1,0 +1,13 @@
+{% load help_tags %}
+
+{% if record.inventory.status == 'R' %}
+<!-- <a href="/request/return/{{record.inventory.id}}" class="btn btn-outline-primary btn-sm" data-bs-toggle="tooltip"
+    data-bs-placement="top" title="Remove item from pick list">Decline</a> -->
+    {% a_button_tag 'cellar' 'request-return' 'Remove' record.inventory.id "btn btn-outline-primary btn-sm" %}
+{% elif record.inventory.status == 'S' %}
+<!-- <a href="/request/return/{{record.inventory.id}}" class="btn btn-outline-primary btn-sm" data-bs-toggle="tooltip"
+    data-bs-placement="top" title="Return item into stock">Return</a> -->
+    {% a_button_tag 'cellar' 'request-return' 'Return' record.inventory.id "btn btn-outline-primary btn-sm" %}
+{% else %}
+<a></a>
+{% endif %}

@@ -1,0 +1,199 @@
+{% extends 'base.html' %}
+{% load help_tags %}
+
+{% load django_tables2%}
+{% load render_table from django_tables2 %}
+{% load export_url from django_tables2 %}
+{% load querystring_replace from django_tables2 %}
+{% load django_bootstrap5 %}
+{% load static %}
+
+{% load define_action %}
+
+{% block title %}Rack Pick View{% endblock %}
+
+{% block content %}
+<style>
+    .rack .inventory-cell {
+        border-radius: 2px;
+        box-shadow: 0 0 0 1px #495057;
+    }
+    .rack .pick-highlight {
+        outline: 2px solid #198754;
+        outline-offset: -2px;
+    }
+</style>
+<div class="container">
+  {# navbar user namespace #}
+  {% navbar request.user 'cellar' %}
+</div>
+
+<div class="container">
+
+    <div style= "display: flex; justify-content: space-between; align-items: center" class="d-flex">
+        <div>
+            <ul class="nav nav-tabs">
+            {% for i in request.session.racks %}
+                {% if i.pk == request.session.rack %}
+                    <li class="nav-item">
+                        <a class="nav-link active" aria-current="Products" href="{% url 'cellar:rack-set' pk=i.pk %}?next={{ request.path|urlencode }}"><b>{{i.name}}</b></a>
+                    </li>
+                    {% else %}
+                    <li class="nav-item">
+                        <a class="nav-link" aria-current="Products" href="{% url 'cellar:rack-set' pk=i.pk %}?next={{ request.path|urlencode }}">{{i.name}}</a>
+                    </li>
+                {% endif %}
+            {% endfor %}
+            </ul> 
+        </div>
+        {% if requests|length > 0 %}
+        <div class="row mb-3">
+            <label for="RequestSelect">Pick lists</label>
+            <select class="form-control" id="RequestSelect" onchange="Pick(this.value)">
+              <option>-----</option>
+              {% for request in requests %}
+                {% if request.request|slugify == request_pk|slugify %}
+                <option value="{{ request.request }}" selected>Pick list {{ request.request }}</option>
+                {% else %}
+                <option value="{{ request.request }}">Pick list {{ request.request }}</option>
+                {% endif %}
+              {% endfor %}
+            </select>
+        </div>
+        {% endif %}    
+    </div>
+
+    <!-- <div  class="d-flex border border-1 rounded">
+        <ul class="nav nav-tabs">
+        <li class="nav-item">
+          <a class="nav-link" aria-current="Products" href="/inventory/list">View
+           </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link active" href="/request/pick/"><b>Pick</b>
+            <span id='badgereserved' class="badge rounded-pill bg-success border-light" data-bs-toggle="tooltip" data-bs-placement="top" title="Reserved bottles to be picked">
+            {{badgereserved}}
+            </span>
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link  " href="/rack/configure/">Configure</a>
+        </li>
+      </ul>
+    </div> -->
+
+    <div class="d-flex border border-1 rounded">
+    <table class="rack">
+    <tbody>
+        {% for cell in cells %} 
+            {% if forloop.first %}
+                {% define 1 as lastrow %}
+                <tr>
+            {% endif %}
+            {% if lastrow != cell.row %}
+                {% define cell.row as lastrow %}
+                </tr>
+                <tr>
+                <td class="disabled border-0" >{{ lastrow }}</td>
+            {% endif %}
+            {% if cell.active %}
+                <td>
+                    <div class="cell-pair{% if cell.inventory or cell.inventory2 %} inventory-cell{% endif %}">
+                        {% for slot_inventory in cell.inventories %}
+                            {% if slot_inventory and request_pk and slot_inventory.request_id|slugify == request_pk|slugify and slot_inventory.status == 'R' %}
+                                <button type="button" class="rack-slot active pick-highlight"
+                                    id="slot-{{ cell.id }}-{{ forloop.counter }}"
+                                    style="background-color: {{ slot_inventory.product.style.colour }}"
+                                    title="{{ slot_inventory.product }}"
+                                    onclick="Toggle('{{ cell.id }}', '{{ request.user.id }}', {{ forloop.counter }})"></button>
+                            {% elif slot_inventory and not request_pk and slot_inventory.status == 'I' %}
+                                <button type="button" class="rack-slot active"
+                                    id="slot-{{ cell.id }}-{{ forloop.counter }}"
+                                    style="background-color: {{ slot_inventory.product.style.colour }}"
+                                    title="{{ slot_inventory.product }}"
+                                    onclick="Toggle('{{ cell.id }}', '{{ request.user.id }}', {{ forloop.counter }})"></button>
+                            {% elif slot_inventory %}
+                                <span class="rack-slot nofocus" title="{{ slot_inventory.product }}"
+                                    style="background-color: {{ slot_inventory.product.style.colour }}"></span>
+                            {% else %}
+                                <span class="rack-slot unused" title="Empty bottle position"></span>
+                            {% endif %}
+                        {% endfor %}
+                    </div>
+                </td>
+            {% else %}
+                <td class="disabled border-0" ></td>
+            {% endif %} 
+        {% endfor %}
+        </tr>
+        {% for n in columnsrange %}
+            {% if forloop.first %}
+                <td class="disabled border-0" ></td>
+            {% endif %}
+            <td class="disabled border-0" >{{ forloop.counter }}</td>
+        {% endfor %}   
+    </tbody>
+    </table>
+</div>
+
+{% endblock content %}
+{% block script %}
+<script> 
+
+    // function getCookie(name) {
+    //     var cookieValue = null;
+    //     if (document.cookie && document.cookie != '') {
+    //         var cookies = document.cookie.split(';');
+    //         for (var i = 0; i < cookies.length; i++) {
+    //             var cookie = jQuery.trim(cookies[i]);
+    //             // Does this cookie string begin with the name we want?
+    //             if (cookie.substring(0, name.length + 1) == (name + '=')) {
+    //                 cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+    //                 break;
+    //             }
+    //         }
+    //     }
+    //     return cookieValue;
+    // }
+    // var csrftoken = getCookie('csrftoken');
+
+     // Toggle the cell and send AJAX call to update the DB
+    async function Toggle(cell,user,slot) {
+        const slotElement = document.getElementById(`slot-${cell}-${slot}`);
+        if (slotElement && slotElement.classList.contains('active') ) {
+
+            const url = `cellar/pick/${cell}/`;
+
+            const response = await fetch(url, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: {
+                    "X-Requested-With": "XMLHttpRequest",
+                    "X-CSRFToken": getCookie('csrftoken'),
+                },
+                body: JSON.stringify({payload: {user: user, slot: slot}})
+                })
+
+            const data = await response.json()
+            if (data['status'] == 'OK'){
+                slotElement.classList.remove('active');
+                slotElement.style = '';
+                slotElement.classList.add('unused');
+                slotElement.classList.remove('pick-highlight');
+                slotElement.disabled = true;
+                const badge = document.getElementById('badgereserved');
+                if (badge) badge.textContent = data['badgereserved'];
+            }
+        } 
+    };
+
+    async function Pick(reservation) {
+        if (reservation == '-----') {
+            window.location.assign( 'cellar/inventory/list/' );
+        } else {
+            window.location.assign( 'cellar/request/pick/' + reservation );
+        }
+    }
+
+</script>
+{% endblock script %}

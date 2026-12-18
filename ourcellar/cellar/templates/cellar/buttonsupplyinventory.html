@@ -1,0 +1,9 @@
+{% load help_tags %}
+
+{% if record.inventory.status == 'R' %}
+        <!-- <a href="/request/pick/{{record.id}}" class="btn btn-outline-primary btn-sm" data-bs-toggle="tooltip" data-bs-placement="top" title="Mark the inventory as used">Picked</a> -->
+        {% a_button_tag 'cellar' 'request-pick' 'Picked' record.id "btn btn-outline-primary btn-sm" %}
+
+    {% else %}
+        <a></a>
+    {% endif %}

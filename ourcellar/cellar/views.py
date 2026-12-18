@@ -1,0 +1,1758 @@
+
+# Create your views here.
+import django_tables2
+from django.conf import settings
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.mixins import LoginRequiredMixin,UserPassesTestMixin
+from django.contrib.auth.models import User, Group
+from django.db.models import Count, Q, Max, F, Sum
+from django.http import Http404, HttpResponse,HttpResponseRedirect,HttpResponseBadRequest, JsonResponse
+from django.shortcuts import render, get_object_or_404, redirect
+from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.generic import ListView,View,TemplateView
+from django.views.generic.edit import CreateView, DeleteView, UpdateView
+from django.urls import reverse_lazy, reverse
+# from django.template import loader
+# from django.apps import AppConfig
+
+from copy import copy
+import uuid
+import csv
+import json
+
+from help.views import has_access2
+
+import cellar.models as models
+import cellar.filters as filters
+import cellar.tables as tables
+import cellar.forms as forms
+
+app_name = 'cellar'
+
+# class MyAppConfig(AppConfig):
+#     name = 'cellar'
+
+#     #if os.environ.get('RUN_MAIN'):
+#     ca = Group.objects.update_or_create(name='Cellar_Owner')
+#     ca = Group.objects.update_or_create(name='Cellar_Admin')
+#     cu = Group.objects.update_or_create(name='Cellar_User')
+#     cg = Group.objects.update_or_create(name='Cellar_Guest')
+#     admin = Group.objects.update_or_create(name='Admin')
+
+#     try:
+#         obj = User.objects.get(username='admin')
+#     except User.DoesNotExist:
+#         u = User(username='admin')
+#         u.password = 'changeme'
+#         u.save()
+#         cgadmin = Group.objects.get(name='Admin')
+#         u.groups.add(admin)
+
+@login_required(login_url='/')
+def anonymous_or_real(request):
+    request.session['request_enabled'] = True
+
+    if request.user.is_authenticated:
+
+        #write debug info to the terminal
+        #print(f'User: {request.user.username}')
+        
+        #set defaults
+        cellarlist=[]
+        cellars = models.CellarUser.objects.filter(user=request.user)
+        for r in cellars:
+            cellarlist.append({'pk':r.cellar.pk,'name':r.cellar.name})
+        request.session['cellars'] = cellarlist
+
+        if request.session.get('cellar',None) == None and len(cellars) > 0:
+            request.session['cellar'] = cellarlist[0].get('pk')
+            request.session['cellar_name'] = cellarlist[0].get('name')
+        # no cellar yet?
+        if request.session.get('cellar',None):
+            cellar = get_object_or_404(models.Cellar, pk=request.session['cellar'])
+            request.session['owner'] = cellar.owner.username
+
+            racklist = []
+            racks = models.Rack.objects.filter(cellar__pk=request.session['cellar'], active=True)
+            for r in racks:
+                racklist.append({'pk':r.pk,'name':r.name})
+            request.session['racks'] = racklist        
+            if request.session.get('rack',None) == None and len(racks) > 0:
+                request.session['rack'] = racks[0].id
+                request.session['rack_name'] = racks[0].name
+
+
+class CellarSet(LoginRequiredMixin,UserPassesTestMixin,View):
+    '''Set the current active Cellar'''
+    def test_func(self):
+        security = 'cellar-set'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+
+    def get(self, request, *args, **kwargs):
+        pk = self.kwargs.get('pk')
+        cellar = get_object_or_404(models.Cellar, pk=pk)
+        # if cellar.pk != self.request.session['cellar']:
+        #cellar changed clear the cart
+        if self.request.session.get('cart',None): del self.request.session['cart']
+        self.request.session['cellar'] = cellar.pk
+        self.request.session['cellar_name'] = cellar.name
+        self.request.session['rack'] = None
+        self.request.session['rack_name'] = None
+
+        #refreash the current page
+        return HttpResponseRedirect(reverse_lazy('cellar:cellar-list'))
+        #return redirect('/')
+
+class RackSet(LoginRequiredMixin,UserPassesTestMixin,View):
+    '''Set the current active Rack'''
+    def test_func(self):
+        # return True
+        security = 'rack-set'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+    def get(self, request, *args, **kwargs):
+        
+        pk = self.kwargs.get('pk')
+        rack = get_object_or_404(models.Rack, pk=pk)
+        request.session['rack'] = rack.pk
+
+        request.session['rack_name'] = rack.name
+        destination = request.GET.get('next') or request.META.get('HTTP_REFERER')
+        if destination and url_has_allowed_host_and_scheme(
+            destination, allowed_hosts={request.get_host()}, require_https=request.is_secure(),
+        ):
+            return redirect(destination)
+        return redirect('cellar:home')
+
+class CellarCreateView(LoginRequiredMixin,UserPassesTestMixin,CreateView):
+    '''Create a new Cellar'''
+    login_url = '/'
+    model = models.Cellar
+    form_class= forms.Cellar_Form
+    success_url = reverse_lazy("cellar:rack-add")
+    def test_func(self):
+        # return True
+        security ='cellar-add'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+
+    def form_valid(self, form):
+        # Additional processing can be done here if needed
+        instance = form.instance
+
+        cleaned_data = form.cleaned_data
+        uid = str(uuid.uuid4().int)
+        #create cellar group
+        cg = Group(name=cleaned_data['name']+'_'+uid)
+        cg.save()
+        pk = str(cg.pk)
+        cg.name = cleaned_data['name']+'_'+pk
+        cg.save()
+    
+        #add cellar group to cellar owner
+        owner = cleaned_data['owner']
+        owner.groups.add(cg)
+        instance.cellar_group = cg
+
+        new_cellar = form.save()
+
+        #make active cellar
+        if self.request.session.get('cart',None): del self.request.session['cart']
+        self.request.session['cellar'] = new_cellar.pk
+        self.request.session['cellar_name'] = new_cellar.name
+        self.request.session['rack'] = None
+        self.request.session['rack_name'] = None     
+        return super().form_valid(form)
+
+class CellarUpdateView(LoginRequiredMixin,UserPassesTestMixin,UpdateView):
+    '''Update an existing Cellar'''
+    login_url = '/'
+    model = models.Cellar
+    form_class= forms.Cellar_Update_Form
+    success_url = reverse_lazy("cellar:cellar-list")
+    def test_func(self):
+        # return True
+        security = 'cellar-update'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+
+class CellarListView(LoginRequiredMixin,UserPassesTestMixin, django_tables2.SingleTableView):
+    '''List Cellars'''
+    login_url = '/'
+    model = models.Cellar
+    table_class = tables.CellarTable
+    def test_func(self):
+        # return True
+        security = 'cellar-list'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+
+
+class CellarUserListView(LoginRequiredMixin,UserPassesTestMixin, django_tables2.SingleTableView):
+    login_url = '/'
+    table_class = tables.CellarUserTable
+    def test_func(self):
+        # return True
+        security = 'cellaruser-list'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+    def get_queryset(self):
+        queryset = models.CellarUser.objects.filter(cellar__id=self.request.session['cellar'])
+        return queryset
+
+@login_required(login_url='/')
+def find_users_and_send_email(pk):
+    from django.http import HttpRequest
+    from django.contrib.auth.forms import PasswordResetForm
+    from django.contrib.auth.models import User
+    import logging
+    logger = logging.getLogger(__name__)
+    
+    users = User.objects.filter(pk=pk)
+    for user in users:
+        try:
+            if user.email:
+                logger.info("Sending email for to this email:", user.email)
+                form = PasswordResetForm({'email': user.email})
+                
+                assert form.is_valid()
+                request = HttpRequest()
+                request.META['SERVER_NAME'] = '127.0.0.1'
+                request.META['SERVER_PORT'] = '443'
+                form.save(
+                    request= request,
+                    use_https=True,
+                    from_email="webmaster@localhost", 
+                    email_template_name='registration/new_user_password_reset_email.html')
+
+        except Exception as e:
+            continue
+
+    return 'done'
+
+class CellarUserAdd(LoginRequiredMixin,UserPassesTestMixin,TemplateView):
+    login_url = '/'
+    template_name = 'cellar/cellaruser_form.html'    
+    success_url = reverse_lazy('cellar:cellaruser-list')
+    def test_func(self):
+        # return True
+        security = 'cellaruser-add'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        form = forms.UserForm()
+        context =  {"form": form}
+        return context
+    
+    def post(self, request, *args, **kwargs):
+        context = self.get_context_data(**kwargs)
+        # create a form instance and populate it with data from the request:
+        form = forms.UserForm(request.POST)
+        # check whether it's valid:
+        if form.is_valid():
+            #User.objects.create_user(username=form.username,email=form.email_address,password=form.password)
+            count = User.objects.filter(email=form.cleaned_data["email"]).count()
+            if count == 1:
+                u = User.objects.filter(username=form.cleaned_data["email"])[0]
+                #insert into cellarusers if it isn't already
+            elif User.objects.filter(email=form.fields['email']).count() > 1:
+                print(f'dang email is not unique %s' % count)
+            else:
+                u = User(username=form.cleaned_data['email'], 
+                         email=form.cleaned_data['email'], 
+                         first_name=form.cleaned_data['firstname'], 
+                         last_name=form.cleaned_data['lastname'])
+                u.password = str(uuid.uuid4().int)
+                u.save()
+                find_users_and_send_email(u.pk)
+
+            from cellar.bootstrap import ensure_cellar_roles
+            ensure_cellar_roles(u)
+            role= get_object_or_404(Group, name=form.cleaned_data['role'])
+            cu = models.CellarUser(user=u,cellar_id=request.session['cellar'],role=role)
+            cu.save()
+            # redirect to a new URL:
+            return HttpResponseRedirect(reverse('cellar:cellaruser-list'))
+
+class CellarUserUpdateView(LoginRequiredMixin,UserPassesTestMixin,UpdateView):
+    login_url = '/'
+    model = models.CellarUser
+    form_class= forms.CellarUser_Update_Form
+    success_url = reverse_lazy("cellar:cellaruser-list")
+    def test_func(self):
+        # return True
+        security = 'cellaruser-update'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+    def get_form_kwargs(self, *args, **kwargs):
+        kwargs = super(CellarUserUpdateView, self).get_form_kwargs(*args, **kwargs)
+        kwargs['request'] = self.request
+        return kwargs
+ 
+    def form_valid(self, form):
+        self.object = form.save()
+        anonymous_or_real(self.request)
+        return HttpResponseRedirect(self.get_success_url())
+
+class CellarUserRevokeView(LoginRequiredMixin,UserPassesTestMixin,DeleteView):
+    login_url = '/'
+    model = models.CellarUser
+    success_url = reverse_lazy("cellar:cellaruser-list")
+    def test_func(self):
+        # return True
+        security ='cellaruser-revoke'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+class RackListView(LoginRequiredMixin,UserPassesTestMixin,django_tables2.SingleTableView):
+    #login_url = '/'
+
+    table_class = tables.RackTable
+    def test_func(self):
+        # return True
+        security = 'rack-list'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+    def get_queryset(self):
+        queryset = models.Rack.objects.filter(active=True)
+        cellar_id = self.request.session.get('cellar')
+        if cellar_id is None:
+            return queryset.filter(cellar__isnull=True)
+        return queryset.filter(Q(cellar_id=cellar_id) | Q(cellar__isnull=True))
+
+class RackCreateView(LoginRequiredMixin,UserPassesTestMixin,CreateView):
+    login_url = '/'
+    model = models.Rack
+    form_class= forms.Rack_Form
+    success_url = reverse_lazy("cellar:rack-configure")
+    def test_func(self):
+        # return True
+        security = 'rack-add'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+    def get_initial(self):
+        cellar_id = self.request.session.get('cellar')
+        if cellar_id is None:
+            return {}
+        cellar = models.Cellar.objects.filter(pk=cellar_id).first()
+        return {'cellar': cellar} if cellar else {}
+
+    def form_valid(self, form):
+        self.object = form.save()
+        self.request.session['rack'] = self.object.id
+        self.request.session['rack_name'] = form.cleaned_data['name']
+        if self.object.cellar_id is not None:
+            self.request.session['cellar'] = self.object.cellar_id
+        return HttpResponseRedirect(self.get_success_url())
+
+class RackUpdateView(LoginRequiredMixin,UserPassesTestMixin,UpdateView):
+    login_url = '/'
+    model = models.Rack
+    form_class= forms.Rack_Form
+    success_url = reverse_lazy("cellar:rack-configure")
+    def test_func(self):
+        # return True
+        security = 'rack-update'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+class RackDeleteView(LoginRequiredMixin,UserPassesTestMixin,View):
+    login_url = '/'
+    model = models.Rack
+
+# Mark rack as 'deleted'
+# remove any outstanding requests
+# unrack any racked products
+# hide rack from any active menus
+# include rack in reporting
+    def test_func(self):
+        # return True
+        security = 'rack-delete'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+    def post(self, request, *args, **kwargs):   
+        #mark rack as inactive
+        pk = self.kwargs.get('pk')
+        rack = get_object_or_404(models.Rack, pk=pk)
+        rack.active = False
+        rack.save()
+        #mark all unused bottles as unracked
+        qs = models.Inventory.objects \
+                        .filter(location_inv__location__rack__pk=pk,status__in = ('R')) \
+                        .all()
+        #update reserved records make unracked
+        for inv in qs:
+            newinv = copy(inv)
+            newinv.request = None
+            newinv.last_actioned_by = None
+            newinv.pk = None
+            inv.status = 'D' #rejected
+            inv.last_actioned_by = request.user
+            newinv.status = 'U'
+            inv.save()
+            newinv.save()
+        #update instock records to Unracked
+        qs = models.Inventory.objects \
+                         .filter(location_inv__location__rack__pk=pk,status__in = ('I')) \
+                         .update(status='U')
+        qs = models.Location.objects \
+                        .filter(rack__pk=pk,inventory__status__in = ('U')) \
+                        .update(inventory=None)
+        models.Location.objects \
+                .filter(rack__pk=pk,inventory2__status__in = ('U')) \
+                .update(inventory2=None)
+        qs = models.InventoryLocation.objects \
+                        .filter(location__rack__pk=pk,inventory__status__in = ('U')) \
+                        .update(inventory=None)
+
+        return HttpResponseRedirect(reverse_lazy('cellar:rack-list'))
+
+class RackConfigure(LoginRequiredMixin,UserPassesTestMixin,TemplateView):
+    login_url = '/'
+    template_name = 'cellar/rack_configure.html'    
+    def test_func(self):
+        # return True
+        security = 'rack-configure'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        rack_pk = self.kwargs.get('pk',self.request.session['rack'])
+        self.request.session['rack'] = rack_pk
+        qs = models.Location.objects.filter(rack=rack_pk)
+        rows =qs.aggregate(Max('row'))['row__max']
+        columns = qs.aggregate(Max('column'))['column__max']
+        rack = get_object_or_404(models.Rack, pk=rack_pk)       
+        cells = models.Location.objects.filter(rack=rack).order_by('-row','column').all()
+        badgereserved = models.Location.objects.filter(Q(inventory__status='R') | Q(inventory2__status='R')).count()
+        badgeunracked = models.Inventory.objects.values('product').filter(status = 'U').distinct().count()
+        context = {'cells':cells,'rack_pk':rack_pk,'rows':rows, 'columnsrange':range(columns),'badgereserved':badgereserved,'badgeunracked':badgeunracked,
+               'can_remove_row': qs.exclude(row=rows).exists(),
+               'can_remove_column': qs.exclude(column=columns).exists()}
+        return context
+
+    def post(self, request, *args, **kwargs):
+        rack_pk = self.kwargs.get('pk',self.request.session['rack'])
+        self.request.session['rack'] = rack_pk
+        context = self.get_context_data(**kwargs)
+        qs = models.Location.objects.filter(rack=rack_pk)
+        rows =qs.aggregate(Max('row'))['row__max']
+        columns = qs.aggregate(Max('column'))['column__max']
+        rack = get_object_or_404(models.Rack, pk=rack_pk)       
+        cells = models.Location.objects.filter(rack=rack).order_by('-row','column').all()
+
+        action = request.POST.get('action')
+        pk = request.POST.get('cellid')
+        rack = get_object_or_404(models.Rack, pk=rack_pk)       
+
+        if action == 'toggle':
+            loc = get_object_or_404(models.Location, pk=pk)
+            loc.active = not loc.active
+            loc.save()
+        
+        if action == 'ar':
+            for x in range (1,columns+1):
+                l = models.Location(active=True,row=rows+1,column=x,rack=rack)
+                l.save()
+        
+        if action == 'ac':
+            for x in range (1,rows+1):
+                l = models.Location(active=True,row=x,column=columns+1,rack=rack)
+                l.save()
+
+        if action == 'dr' and qs.exclude(row=rows).exists():
+            models.Location.objects \
+                    .filter(rack=rack,row=rows).delete()
+
+        if action == 'dc' and qs.exclude(column=columns).exists():
+            models.Location.objects \
+                    .filter(rack=rack,column=columns).delete()
+        return self.render_to_response(self.get_context_data(**kwargs))
+
+class RackProduct(LoginRequiredMixin,UserPassesTestMixin,TemplateView):
+    login_url = '/'
+    template_name = 'cellar/rack_productview.html'    
+
+    def test_func(self):
+        # return True
+        security = 'rack-productview'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        product_pk = self.kwargs.get('product_pk')
+        rack_pk = self.request.session['rack']
+        qs = models.Location.objects.filter(rack=rack_pk)
+        rows =qs.aggregate(Max('row'))['row__max']
+        columns = qs.aggregate(Max('column'))['column__max']
+        unracked=0
+        qs = models.Inventory.objects \
+                            .filter(cellar__id=self.request.session['cellar'], product__pk=product_pk,status__in = ('U')) 
+        unracked = len(qs)
+        cells = models.Location.objects.filter(rack_id=rack_pk).order_by('-row','column')      
+        badgereserved = 0
+        qs = models.Location.objects.filter(Q(inventory__status='R') | Q(inventory2__status='R'))
+        badgereserved = len(qs)
+        badgeunracked = 0
+        qs = models.Inventory.objects.values('product').filter(status = 'U').distinct()
+        badgeunracked = len(qs)
+
+        if product_pk:
+            product = get_object_or_404(models.Product,pk = product_pk)
+            context = {'cells':cells,'rows':rows, 'columnsrange':range(columns), 'product':product, 'unracked':unracked,'badgereserved':badgereserved,'badgeunracked':badgeunracked}
+#        else:
+#            context = {'cells':cells,'rows':rows, 'columnsrange':range(columns), 'product':None, 'unracked':0,'badgereserved':badgereserved,'badgeunracked':badgeunracked}
+        
+        return context
+
+class RackPick(LoginRequiredMixin,UserPassesTestMixin,TemplateView):
+    login_url = '/'
+    template_name = 'cellar/rack_pickview.html'    
+
+    def test_func(self):
+        # return True
+        security = 'request-pick'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+    def get_context_data(self, **kwargs):
+        #initialise the form
+        context = super().get_context_data(**kwargs)
+        request_pk = self.kwargs.get('request_pk')
+        rack_pk = self.request.session['rack']
+        if request_pk:
+            get_object_or_404(models.Request, pk=request_pk, cellar_id=self.request.session.get('cellar'))
+            requested_rack = self.request.GET.get('rack')
+            if requested_rack:
+                if not requested_rack.isdecimal():
+                    raise Http404('Rack not found')
+                rack = get_object_or_404(
+                    models.Rack, pk=requested_rack, active=True,
+                    pk__in=models.RequestInventory.objects.filter(request_id=request_pk).values('location__rack_id'),
+                )
+                rack_pk = rack.pk
+                self.request.session['rack'] = rack_pk
+                self.request.session['rack_name'] = rack.name
+        qs = models.Location.objects.filter(rack=rack_pk)
+        rows =qs.aggregate(Max('row'))['row__max']
+        columns = qs.aggregate(Max('column'))['column__max']
+        cell_inventory = models.Location.objects.select_related(
+                'inventory__product__style',
+                'inventory2__product__style',
+            ).all(). \
+                    filter(rack_id=rack_pk).order_by('-row','column')
+        requests = models.Inventory.objects.filter(
+            cellar_id=self.request.session.get('cellar'), status=models.Inventory.RESERVED,
+            request__isnull=False,
+        ).values('request').distinct()
+
+        badgereserved = models.Inventory.objects.filter(status=models.Inventory.RESERVED).count()
+        badgeunracked = models.Inventory.objects.values('product').filter(status = 'U').distinct().count()
+        context =  {'cells':cell_inventory,'request_pk':request_pk,'rows':rows, 'columnsrange':range(columns), 'requests':requests}
+        return context
+
+
+class ProductRestoreView(LoginRequiredMixin,UserPassesTestMixin,View):
+    login_url = '/'
+    model = models.Product
+    success_url = reverse_lazy("cellar:product-list")
+
+    def test_func(self):
+        # return True
+        security = 'product-delete'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+    def post(self, request, *args, **kwargs):   
+        #mark rack as inactive
+        pk = self.kwargs.get('pk')
+        product = get_object_or_404(models.Product, pk=pk)
+        product.active = True
+        product.save()
+        return HttpResponseRedirect(reverse_lazy('cellar:product-list'))
+
+
+@login_required(login_url='/')
+def RackInventoryView(request):
+    anonymous_or_real(request)
+    accessible_cellars = models.CellarUser.objects.filter(
+        user=request.user,
+        active=True,
+    ).values_list('cellar_id', flat=True)
+    available_racks = models.Rack.objects.filter(active=True).filter(
+        Q(cellar_id__in=accessible_cellars) | Q(cellar__isnull=True)
+    )
+    rack = available_racks.filter(
+        pk=request.session.get('rack'),
+    ).first()
+    if rack is None:
+        rack = available_racks.order_by('pk').first()
+    if rack is None:
+        return render(request, 'cellar/setup_required.html')
+
+    request.session['rack'] = rack.pk
+    if rack.cellar_id is not None:
+        request.session['cellar'] = rack.cellar_id
+    rack_pk = rack.pk
+    qs = models.Location.objects.filter(rack=rack_pk)
+    rows =qs.aggregate(Max('row'))['row__max']
+    columns = qs.aggregate(Max('column'))['column__max']
+    cell_inventory = models.Location.objects.prefetch_related('inventory').all(). \
+                    filter(rack_id=rack_pk).order_by('-row','column')
+    requests = models.Inventory.objects.filter(
+        cellar_id=request.session.get('cellar'), status=models.Inventory.RESERVED,
+        request__isnull=False,
+    ).values('request').distinct()
+    inventory_products = models.Product.objects.filter(
+        Q(inventory_product__location_inventory__rack=rack)
+        | Q(inventory_product__location_inventory2__rack=rack),
+        active=True,
+    ).distinct()
+    product_filter = filters.ProductFilterEx(request.GET, queryset=inventory_products)
+    matching_product_ids = set(product_filter.qs.values_list('pk', flat=True))
+    search_query = request.GET.get('ex', '').strip()
+    matching_cell_ids = set()
+    if search_query:
+        matching_cell_ids = set(
+            models.Location.objects.filter(rack=rack).filter(
+                Q(inventory__product_id__in=matching_product_ids)
+                | Q(inventory2__product_id__in=matching_product_ids)
+            ).values_list('pk', flat=True)
+        )
+    return render(request, 'cellar/rack_inventoryview.html', {
+        'cells': cell_inventory,
+        'rack': rack,
+        'rows': rows,
+        'columnsrange': range(columns),
+        'requests': requests,
+        'search_query': search_query,
+        'matching_product_ids': matching_product_ids,
+        'matching_cell_ids': matching_cell_ids,
+    })
+
+class ProductFilterExListView(LoginRequiredMixin,UserPassesTestMixin,ListView):
+    login_url = '/'
+    def test_func(self):
+        # return True
+        anonymous_or_real(self.request)
+        security = 'product-list'
+        return has_access2(app_name, security, self.request.user)
+
+    def get_context_data(self, **kwargs):
+        filter = filters.ProductFilterEx(self.request.GET, queryset=self.object_list)
+        table = tables.ProductTableShifter(data=filter.qs)
+
+        django_tables2.RequestConfig(self.request, paginate=False).configure(table)
+        
+        context = super(ProductFilterExListView, self).get_context_data(**kwargs)
+        context['filter'] = filter
+        context['table'] = table
+        if 'archived' in self.request.path:
+            context['archived'] = True
+        return context
+    
+    def get_queryset(self):
+        if 'archived' in self.request.path:
+            active = False
+        else:
+            active = True
+
+        queryset = models.Product.objects.prefetch_related().filter(cellar__id=self.request.session['cellar'],active=active). \
+            annotate(instock=Count('inventory_product__status', distinct=False,filter=Q(inventory_product__status = 'I',cellar__id=self.request.session['cellar']))). \
+            annotate(unracked=Count('inventory_product__status', distinct=False,filter=Q(inventory_product__status = 'U',cellar__id=self.request.session['cellar']))). \
+            annotate(reserved=Count('inventory_product__status', distinct=False,filter=Q(inventory_product__status = 'R',cellar__id=self.request.session['cellar'])))
+
+        return queryset
+
+class ProductCreateView(LoginRequiredMixin,UserPassesTestMixin,CreateView):
+    login_url = '/'
+    form_class= forms.Product_Form
+    model = models.Product
+    
+    def test_func(self):
+        # return True
+        security = 'product-add'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+    def get_initial(self):
+        cellar= get_object_or_404(models.Cellar, pk=self.request.session['cellar'])     
+        initial = super().get_initial()
+        initial['cellar'] = cellar
+        return initial
+    
+    def get_form_kwargs(self):
+        kwargs = super(ProductCreateView, self).get_form_kwargs()
+        kwargs['cellar'] = self.request.session['cellar']
+        return kwargs
+
+    def form_invalid(self, form):
+        response = super().form_invalid(form)
+        qd = self.get_form_kwargs()['data']
+        myDict = qd.dict()
+        queryset = models.Product.objects.filter(name=myDict['name'], year=myDict['year'],cellar=myDict['cellar'])
+        if queryset.count() == 1:
+            #it is a duplicate so send the user to the update screen
+            prod = queryset[0]
+            prod.active = True
+            prod.save()
+            
+            target = reverse('cellar:product-update', args=[prod.pk])
+            return HttpResponseRedirect(target) 
+        return response
+    
+    def form_valid(self, form):
+        self.object = form.save()
+        # form is valid now add purchases
+        target = reverse('cellar:purchase-add', args=[self.object.pk])
+        return HttpResponseRedirect(target)     
+
+class ProductUpdateView(LoginRequiredMixin,UserPassesTestMixin,UpdateView):
+    login_url = '/'
+    model = models.Product
+    success_url = reverse_lazy("cellar:product-list")
+    form_class= forms.Product_Update_Form
+    def test_func(self):
+        # return True
+        security = 'product-update'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+
+    def get_form_kwargs(self):
+        kwargs = super(ProductUpdateView, self).get_form_kwargs()
+        kwargs['cellar'] = self.request.session['cellar']
+        return kwargs
+
+class ProductCopyView(LoginRequiredMixin,UserPassesTestMixin,CreateView):
+    login_url = '/'
+    model = models.Product
+    form_class= forms.Product_Form
+    success_url = reverse_lazy('cellar:product-list')
+    def test_func(self):
+        # return True
+        security = 'product-copy'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+          
+    def get_initial(self):
+        # Get the object to copy from the URL parameter
+        obj_to_copy = get_object_or_404(models.Product, pk=self.kwargs['pk'])
+        # Create a dictionary of the object's fields and values
+        initial_data = {
+            'name': obj_to_copy.name,
+            'year':obj_to_copy.year + 1,
+            'vinyard': obj_to_copy.vinyard,
+            'csr': obj_to_copy.csr,
+            'style': obj_to_copy.style,
+            'current_value': obj_to_copy.current_value,
+            'producer_url': obj_to_copy.producer_url,
+            'cellar': obj_to_copy.cellar,
+        }
+        return initial_data
+
+    def form_valid(self, form):
+        self.object = form.save()
+        # Navigate to the purchase form
+        # remember the import: from django.http import HttpResponseRedirect
+        target = reverse('cellar:purchase-add', args=[self.object.pk])
+        return HttpResponseRedirect(target) 
+    
+class ProductDeleteView(LoginRequiredMixin,UserPassesTestMixin,View):
+    login_url = '/'
+    model = models.Product
+
+    success_url = reverse_lazy("cellar:product-list")
+    def test_func(self):
+        # return True
+        security = 'product-delete'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+    def post(self, request, *args, **kwargs):   
+        #mark rack as inactive
+        pk = self.kwargs.get('pk')
+        product = get_object_or_404(models.Product, pk=pk)
+        product.active = False
+        product.save()
+
+        return HttpResponseRedirect(reverse_lazy('cellar:product-list'))
+
+class StyleCreateView(LoginRequiredMixin,UserPassesTestMixin,CreateView):
+    login_url = '/'
+    form_class= forms.Style_Form
+    model = models.Style
+    success_url = reverse_lazy("cellar:style-list")
+    
+    def test_func(self):
+        # return True
+        security = 'style-add'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+    def get_initial(self):
+        cellar= get_object_or_404(models.Cellar, pk=self.request.session['cellar'])     
+        initial = super().get_initial()
+        # if 'Cellar_Admin' in self.request.session['role']:
+        #     initial['cellar'] = cellar
+        return initial
+
+class StyleUpdateView(LoginRequiredMixin,UserPassesTestMixin,UpdateView):
+    login_url = '/'
+    model = models.Style
+    success_url = reverse_lazy("cellar:style-list")
+    form_class= forms.Style_Form
+    def test_func(self):
+        # return True
+        security = 'style-update'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+
+class StyleDeleteView(LoginRequiredMixin,UserPassesTestMixin,View):
+    login_url = '/'
+    model = models.Style
+
+    success_url = reverse_lazy("cellar:style-list")
+    def test_func(self):
+        # return True
+        security = 'style-delete'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+
+    def post(self, request, *args, **kwargs):   
+        pk = self.kwargs.get('pk')
+        obj = get_object_or_404(models.Style, pk=pk)
+        obj.active = False
+        obj.save()
+        return HttpResponseRedirect(reverse_lazy('cellar:style-list'))
+
+
+class StyleListView(LoginRequiredMixin,UserPassesTestMixin,django_tables2.SingleTableView):
+    login_url = '/'
+    table_class = tables.StyleTable
+    table_pagination = False
+
+    def test_func(self):
+        security = 'style-list'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+    def get_queryset(self):
+        return models.Style.objects.filter(
+            Q(cellar_id=self.request.session.get('cellar')) | Q(cellar__isnull=True)
+        )
+
+
+class CSRCreateView(LoginRequiredMixin,UserPassesTestMixin,CreateView):
+    login_url = '/'
+    form_class= forms.CSR_Form
+    model = models.CountryStateRegion
+    success_url = reverse_lazy("cellar:csr-list")
+    
+    def test_func(self):
+        # return True
+        security = 'csr-add'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+    def get_initial(self):
+        cellar= get_object_or_404(models.Cellar, pk=self.request.session['cellar'])     
+        initial = super().get_initial()
+        if getattr(self.request, 'active_cellar_role', None) and self.request.active_cellar_role.name in ('Full Access', 'Admin'):
+           initial['cellar'] = cellar
+        return initial
+
+
+class CSRUpdateView(LoginRequiredMixin,UserPassesTestMixin,UpdateView):
+    login_url = '/'
+    form_class= forms.CSR_Form
+    model = models.CountryStateRegion
+    success_url = reverse_lazy("cellar:csr-list")
+    def test_func(self):
+        # return True
+        security = 'csr-update'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+
+class CSRDeleteView(LoginRequiredMixin,UserPassesTestMixin,View):
+    login_url = '/'
+    model = models.CountryStateRegion
+#    template_name = "cellar/csr_confirm_delete.html"
+
+#do not delete, archive
+
+    success_url = reverse_lazy("cellar:csr-list")
+    def test_func(self):
+        # return True
+        security = 'csr-delete'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+    def post(self, request, *args, **kwargs):   
+        #mark rack as inactive
+        pk = self.kwargs.get('pk')
+        obj = get_object_or_404(models.CountryStateRegion, pk=pk)
+        obj.active = False
+        obj.save()
+        return HttpResponseRedirect(reverse_lazy('cellar:csr-list'))
+
+# class CSRListView(LoginRequiredMixin,UserPassesTestMixin,django_tables2.SingleTableView):
+#     login_url = '/'
+#     template_name = "cellar/csr_list.html"
+#     table_class = tables.CSRTable
+#     def test_func(self):
+#         security = ''
+#         anonymous_or_real(self.request)
+#         if 'Cellar_Admin' in self.request.session['role'] or 'Admin' in self.request.session['role']:
+#             return True
+#         else:
+#             return False
+
+#     def get_queryset(self):
+#         queryset = models.CountryStateRegion.objects.filter(Q(cellar__id=self.request.session['cellar']) | Q(cellar__id__isnull=True))
+#         return queryset
+
+class CSRFilterExListView(LoginRequiredMixin,UserPassesTestMixin,ListView):
+    login_url = '/'
+
+
+    def test_func(self):
+        # return True
+        anonymous_or_real(self.request)
+        security = 'csr-list'
+        return has_access2(app_name, security, self.request.user)
+
+    def get_context_data(self, **kwargs):
+        filter = filters.CSRFilterEx(self.request.GET, queryset=self.object_list)
+        table = tables.CSRTable(data=filter.qs)
+
+        django_tables2.RequestConfig(self.request, paginate=False).configure(table)
+        
+        context = super(CSRFilterExListView, self).get_context_data(**kwargs)
+        context['filter'] = filter
+        context['table'] = table
+
+        return context
+    def get_queryset(self):
+        # if 'Cellar_Admin' in self.request.session['role']:
+        #     queryset = models.CountryStateRegion.objects.prefetch_related().filter(Q(cellar__id=self.request.session['cellar']) | Q(cellar__id__isnull=True))
+        # else:
+        #     queryset = models.CountryStateRegion.objects.prefetch_related().filter()
+        queryset = models.CountryStateRegion.objects.prefetch_related().filter()
+        return queryset
+
+class PurchaseListView(LoginRequiredMixin,UserPassesTestMixin,django_tables2.SingleTableView):
+    login_url = '/'
+    table_class = tables.PurchaseTable
+    def test_func(self):
+        # return True
+        security = 'purchase-list'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+            
+    def get_queryset(self, **kwargs):
+        pk = self.kwargs.get('pk',None)
+        if pk:
+            qs = models.Purchase.objects.filter(product__pk=pk)
+        else:
+            qs = models.Purchase.objects.prefetch_related('product').filter(product__cellar__pk=self.request.session['cellar'])
+        return qs
+
+class PurchaseFilterExListView(LoginRequiredMixin,ListView):
+    login_url = '/'
+
+    def test_func(self):
+        # return True
+        security = 'purchase-list'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+        
+    def get_context_data(self, **kwargs):
+        filter = filters.PurchaseFilterEx(self.request.GET, queryset=self.object_list)
+        table = tables.PurchaseTable(data=filter.qs)
+
+        django_tables2.RequestConfig(self.request,paginate={"per_page": 20} ).configure(table )
+        
+        context = super(PurchaseFilterExListView, self).get_context_data(**kwargs)
+        context['filter'] = filter
+        context['table'] = table
+
+        return context
+    def get_queryset(self):
+        qs = models.Purchase.objects.select_related('product')
+        return qs
+
+# class PurchaseFilterView(LoginRequiredMixin,UserPassesTestMixin,ListView):
+#     login_url = '/'
+#     #model = models.Purchase
+#     table_clase = tables.PurchaseTable
+#     def test_func(self):
+#         security = 
+#         anonymous_or_real(self.request)
+#         if 'Cellar_Guest' in self.request.session['role']:
+#             return True
+#         else:
+#             return False
+
+#     def get_queryset(self):
+#         qs = models.Purchase.objects.select_related('product')
+#         return qs
+
+class PurchaseCreateView(LoginRequiredMixin,UserPassesTestMixin,CreateView):
+
+    login_url = '/'
+    model = models.Purchase
+    form_class= forms.Purchase_Form
+    success_url = reverse_lazy("cellar:product-list")
+    
+    def test_func(self):
+        # return True
+        security = 'purchase-add'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+    def get_initial(self):
+        initial = super().get_initial()
+        pk=self.kwargs['pk']
+        # obj = get_object_or_404(models.Product, pk=pk)
+        # initial['name'] = obj.__str__
+        initial['product'] = pk
+        initial['volume'] = 6
+        initial['cellar'] = self.request.session['cellar']
+        return initial
+
+class PurchaseUpdateView(LoginRequiredMixin,UserPassesTestMixin,UpdateView):
+    login_url = '/'
+    model = models.Purchase
+    form_class= forms.Purchase_Update_Form
+    def test_func(self):
+        # return True
+        security = 'purchse-update'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+class PurchaseDeleteView(LoginRequiredMixin,UserPassesTestMixin,View):
+    login_url = '/'
+    model = models.Purchase
+    success_url = reverse_lazy("cellar:product-list")
+
+    def test_func(self):
+        # return True
+        security = 'purchase-delete'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+
+    def post(self, request, *args, **kwargs):   
+        #mark rack as inactive
+        pk = self.kwargs.get('pk')
+        obj = get_object_or_404(models.Purchase, pk=pk)
+        obj.active = False
+
+        #update instock records to Unracked
+        #mark inventory deleted
+        qs = models.Inventory.objects \
+                         .filter(purchase_id=pk) \
+                         .update(status='X')
+        #remove inventory from location
+        qs = models.Location.objects \
+                        .filter(inventory__purchase_id = pk) \
+                        .update(inventory=None)
+        #remove inventory from inventory location
+        qs = models.InventoryLocation.objects \
+                        .filter(inventory__purchase_id=pk) \
+                        .update(inventory=None)
+        obj.save()
+
+
+        return HttpResponseRedirect(reverse_lazy('product-list'))
+
+class RequestListView(LoginRequiredMixin,UserPassesTestMixin,django_tables2.SingleTableView):
+    login_url = '/'
+    table_class = tables.RequestTable
+    def test_func(self):
+        # return True
+        security = 'request-list'
+        anonymous_or_real(self.request)
+        return has_access2(app_name, security, self.request.user)
+
+        
+    def get_queryset(self):
+        qs = models.Request.objects.filter(cellar_id=self.request.session['cellar']).annotate(
+            supplied=Count('inventory_request', filter=Q(inventory_request__status=models.Inventory.SUPPLIED)),
+            declined=Count('inventory_request', filter=Q(inventory_request__status=models.Inventory.DECLINED)),
+            reserved=Count('inventory_request', filter=Q(inventory_request__status=models.Inventory.RESERVED)),
+            returned=Count('inventory_request', filter=Q(inventory_request__status=models.Inventory.RETURNED)),
+        )
+        show_all = self.kwargs.get('requests') == 'all' or self.request.resolver_match.url_name == 'request-list-all'
+        if not show_all:
+            qs = qs.filter(reserved__gt=0)
+        return qs
+
+@login_required(login_url='/')
+def RequestUpdateView(request,pk):
+    qs1 = models.Request.objects.filter(pk=pk).all()
+    qs2 = models.RequestInventory.objects.filter(request=pk).select_related(
+        'inventory__product', 'location__rack', 'location__inventory', 'location__inventory2',
+    )
+    pick_rack_id = qs2.filter(
+        inventory__status=models.Inventory.RESERVED, location__rack__active=True,
+    ).order_by('location__rack_id').values_list('location__rack_id', flat=True).first()
+
+    request1 = tables.RequestdetailTable(qs1, prefix="1-")
+    django_tables2.RequestConfig(request, paginate=False).configure(request1)
+
+    inventory2 = tables.RequestInventoryTable(qs2, prefix="2-")
+    django_tables2.RequestConfig(request, paginate=False).configure(inventory2)
+
+    return render(
+        request,
+        'cellar/request_detail.html',
+        {
+            "request1": request1,
+            "inventory2": inventory2,
+            "pick_rack_id": pick_rack_id,
+        },
+    )
+
+
+def RequestProductView(request,pk):
+    volume = 1
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+    data = json.load(request)
+    payload = data.get('payload')
+    volume = payload['volume']
+    if is_ajax:
+        update_cart(request,pk,volume)
+        return JsonResponse({'status': 'OK'})
+    else:
+        return HttpResponseBadRequest('Invalid request')
+
+
+def update_cart(request,product_pk,volume):
+    cart = request.session.get('cart')
+    cartiter = cart  
+    found=False
+
+    product = get_object_or_404(models.Product, pk=product_pk)
+
+    if not cart:
+        request.session['cart'] = [{"product": product_pk,'name':product.name ,'year':str(product.year),"volume":volume}]
+    else:
+        for i,line in enumerate(cartiter):
+            if str(line["product"]) == str(product.pk):
+                cart[i] = {"product": product_pk,'name':product.name ,'year':str(product.year),"volume": int(volume) + int(line['volume'])}
+                found = True
+                break
+        if not found:
+            cart.append({"product": product_pk,'name':product.name ,'year':str(product.year),"volume": volume})
+        
+        request.session['cart'] = cart
+
+@login_required(login_url='/')
+def RequestContinueView (request):
+    #record the product request
+    # def update_cart():
+    #     cart = request.session.get('cart')
+    #     cartiter = cart  
+    #     found=False
+    #     volume = request.GET.get('request_volume', 0)
+    #     product = request.GET.get('product', 0)
+    #     name = request.GET.get('name', 0)
+    #     year = request.GET.get('year', 0)
+    #     if not cart:
+    #         request.session['cart'] = [{"product": product,'name':name ,'year':year,"volume":volume}]
+    #         print('new')
+    #     else:
+    #         for i,line in enumerate(cartiter):
+    #             if line["product"] == product:
+    #                 print('existing')
+    #                 cart[i] = {"product": product,'name':name ,'year':year,"volume": int(volume) + int(line['volume'])}
+    #                 found = True
+    #                 break
+    #         if not found:
+    #             print('append')
+    #             cart.append({"product": product,'name':name ,'year':year,"volume": volume})
+            
+    #         request.session['cart'] = cart
+
+    if request.GET.get('action', 0) == 'Update':
+        update_cart()
+        return redirect(reverse('cellar:product-list'))
+    
+    elif request.GET.get('action', 0) == 'Clear':
+        if request.session.get('cart',None):
+            del request.session['cart']
+        return redirect(request.META.get('HTTP_REFERER'))
+#        return redirect(reverse('product-list'))
+    
+    elif request.GET.get('action', 0) == 'Finalise':
+#        update_cart()
+        #create a request record
+        #check if a request exists forthis user and append to id, one request per user
+
+        cellar = get_object_or_404(models.Cellar, pk=request.session.get('cellar'))
+        requests = models.Request.objects.filter(cellar__pk=request.session['cellar']).prefetch_related('inventory_request').filter(inventory_request__status = 'R').all()
+
+        if requests.count() > 0:
+            req =requests[0]
+        else:
+            req = models.Request(cellar=cellar)
+            req.save()
+        cart = request.session.get('cart')
+        if cart:
+            for line in cart:
+                bottles = models.Inventory.objects.filter(
+                    cellar=cellar,
+                    product_id=line['product'],
+                    status=models.Inventory.INSTOCK,
+                ).filter(
+                    Q(location_inventory__rack__active=True)
+                    | Q(location_inventory2__rack__active=True)
+                ).distinct()[:int(line["volume"])]
+                for bottle in bottles:
+                    location = models.Location.objects.filter(
+                        Q(inventory=bottle) | Q(inventory2=bottle),
+                        rack__active=True,
+                    ).first()
+                    if location is None:
+                        continue
+                    bottle.status = models.Inventory.RESERVED
+                    bottle.request = req
+                    bottle.save(update_fields=['status', 'request'])
+                    models.RequestInventory.objects.get_or_create(
+                        request=req,
+                        location=location,
+                        inventory=bottle,
+                    )
+            del request.session['cart']
+        return redirect(reverse("cellar:request-list"))
+
+@login_required(login_url='/')
+def RequestInventoryReturnView(request,pk):
+    # update the inventory row to returned
+
+    inv = get_object_or_404(models.Inventory, pk=pk)
+    request_pk = inv.request.pk
+    newinv = copy(inv)
+    newinv.request = None
+    newinv.last_actioned_by = None
+    newinv.pk = None
+    if inv.status == 'S': #supplied
+        inv.status = 'E' #returned
+        inv.last_actioned_by = request.user
+        newinv.status = 'U' #unracked
+
+    if inv.status == 'R': #reserved
+        inv.status = 'I' #put back in stock
+        inv.last_actioned_by = request.user
+        newinv.status = 'D' #create record of the decline
+        newinv.last_actioned_by = request.user
+    
+    inv.save()
+    newinv.save()
+
+    return redirect(reverse('cellar:request',args=[request_pk]))
+
+@login_required(login_url='/')
+def RequestInventoryPickView(request,pk):
+    # update the inventory row to Supplied
+
+    inv = get_object_or_404(models.Inventory, pk=pk)
+    request_pk = inv.request.pk
+    inv.status = 'S' #supplied
+    inv.location = None
+    inv.save()
+    return redirect(reverse('cellar:request-update',args=[request_pk]))
+
+@login_required(login_url='/')
+def ProductCSVExport(request):
+    # Create the HttpResponse object with the appropriate CSV header.
+    response = HttpResponse(
+        content_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="ProductExport.csv"'},
+    )
+    header=[]
+    for f in models.Product._meta.fields:
+        if models.Product._meta.get_field(f.name).related_model:
+            header.append(f'%s_id' % f.name)
+        else:
+            header.append(f.name)
+    header.append("stock")
+
+    writer = csv.writer(response)
+    writer.writerow(header)
+    qs = models.Product.objects.filter(cellar_id=request.session.get('cellar')).values_list()
+    for r in qs:
+        writer.writerow(r)
+
+    return response
+
+@login_required(login_url='/')
+def ProductCSVUpload(request):
+
+    if request.method == 'POST':
+        csv_file = request.FILES['myfile']
+        decoded_file = csv_file.read().decode('utf-8').splitlines()
+        reader = csv.DictReader(decoded_file)
+        # Process the CSV data here
+        for row in reader:
+            #update_or_create data.
+            #force the cellar to the current selected cellar
+            obj, created = models.Product.objects.update_or_create(
+                cellar_id=request.session.get('cellar'),
+                name = row['name'], 
+                year = row['year'],
+                defaults = {
+                    'style_id': row['style_id'],
+                    'vinyard': row['vinyard'],
+                    'csr_id': row.get('csr_id') or None,
+                    'current_value': row['current_value'],
+                    'producer_url': row['producer_url']
+                },
+                )
+            #create inventory if required
+            try:
+                add = int(row['stock'])
+                for i in range(add):
+                    models.Inventory.objects.create(cellar_id=request.session.get('cellar'),product=obj,status='U')
+            except:
+                pass
+
+
+        return redirect(reverse('cellar:product-list'))
+
+
+    return render(request, 'cellar/import.html')    
+
+@login_required(login_url='/')
+def StocktakeCSVExport(request):
+    # Create the HttpResponse object with the appropriate CSV header.
+    response = HttpResponse(
+        content_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="StocktakeExport.csv"'},
+    )
+
+    header = ['Cellar','Product','Year', 'Rack', 'Row', 'Column']
+
+    writer = csv.writer(response)
+    writer.writerow(header)
+    qs = models.InventoryLocation.objects. \
+        prefetch_related(). \
+        filter(cellar_id=request.session.get('cellar'), \
+              inventory__status__in = ('U','I','R')). \
+        order_by( 'location__rack__name', 'location__row', 'location__column'). \
+        values_list('cellar__name','inventory__product__name','inventory__product__year', 'location__rack__name', 'location__row', 'location__column')
+    
+    for r in qs:
+        writer.writerow(r)
+
+    return response
+
+@login_required(login_url='/')
+def InsuranceCSVExport(request):
+    # Create the HttpResponse object with the appropriate CSV header.
+    response = HttpResponse(
+        content_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="InsuranceExport.csv"'},
+    )
+
+    header = ['Cellar','Product','Year', 'Count', 'Current Value', 'Insurance Value']
+
+    writer = csv.writer(response)
+    writer.writerow(header)
+    qs = models.InventoryLocation.objects. \
+        prefetch_related(). \
+        values ('cellar','inventory__product__id'). \
+        annotate(product_count=Count('inventory__product__id')). \
+        filter(cellar_id=request.session.get('cellar'), \
+              inventory__status__in = ('U','I','R')). \
+        values_list('cellar__name','inventory__product__name','inventory__product__year','product_count', 'inventory__product__current_value')
+    
+    for r in qs:
+        output = list(r)
+        output.append(r[3] * r[4])
+        writer.writerow(output)
+
+    return response
+
+@login_required(login_url='/')
+def UsageCSVExport(request):
+    # Create the HttpResponse object with the appropriate CSV header.
+    response = HttpResponse(
+        content_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="UsageExport.csv"'},
+    )
+
+    header = ['Cellar','Product','Year', 'Rack', 'last_actioned']
+
+    writer = csv.writer(response)
+    writer.writerow(header)
+    qs = models.InventoryLocation.objects. \
+        prefetch_related(). \
+        filter(cellar_id=request.session.get('cellar'), \
+              inventory__status__in = ('S')). \
+        order_by( 'inventory__last_actioned'). \
+        values_list('cellar__name','inventory__product__name','inventory__product__year', 'location__rack__name', 'inventory__last_actioned')
+    
+    for r in qs:
+        output = list(r)
+        writer.writerow(output)
+
+    return response
+
+@login_required(login_url='/')
+def StyleCSVExport(request):
+    # Create the HttpResponse object with the appropriate CSV header.
+    response = HttpResponse(
+        content_type="text/csv",
+        #filename = f"%sProductExport.csv" % request.session.get('cellar_name')
+        headers={"Content-Disposition": 'attachment; filename="StyleExport.csv"'},
+    )
+    header=[]
+    for f in models.Style._meta.fields:
+        if models.Style._meta.get_field(f.name).related_model:
+            header.append(f'%s_id' % f.name)
+        else:
+            header.append(f.name)
+
+    writer = csv.writer(response)
+    writer.writerow(header)
+    qs = models.Style.objects.filter(cellar_id=request.session.get('cellar')).values_list()
+    for r in qs:
+        writer.writerow(r)
+
+    return response
+
+@login_required(login_url='/')
+def StyleCSVUpload(request):
+
+    if request.method == 'POST':
+        csv_file = request.FILES['myfile']
+        decoded_file = csv_file.read().decode('utf-8').splitlines()
+        reader = csv.DictReader(decoded_file)
+        # Process the CSV data here
+        for row in reader:
+            #update_or_create data.
+            #force the cellar to the current selected cellar
+            obj, created = models.Style.objects.update_or_create(
+                cellar_id=request.session.get('cellar'),
+                name = row['name'], 
+                year = row['year'],
+                defaults = {
+                    'name': row['name'],
+                    'description': row['description'],
+                    'colour': row['colour'],
+                },
+                )
+
+        return redirect(reverse('cellar:style-list'))
+
+    return render(request, 'cellar/import.html')    
+
+@login_required(login_url='/')
+def RegionCSVExport(request):
+    # Create the HttpResponse object with the appropriate CSV header.
+    response = HttpResponse(
+        content_type="text/csv",
+        #filename = f"%sProductExport.csv" % request.session.get('cellar_name')
+        headers={"Content-Disposition": 'attachment; filename="RegionExport.csv"'},
+    )
+    header=[]
+    for f in models.Region._meta.fields:
+        if models.Region._meta.get_field(f.name).related_model:
+            header.append(f'%s_id' % f.name)
+        else:
+            header.append(f.name)
+
+    writer = csv.writer(response)
+    writer.writerow(header)
+    qs = models.Region.objects.filter(cellar_id=request.session.get('cellar')).values_list()
+    for r in qs:
+        writer.writerow(r)
+
+    return response
+
+@login_required(login_url='/')
+def RegionCSVUpload(request):
+
+    if request.method == 'POST':
+        csv_file = request.FILES['myfile']
+        decoded_file = csv_file.read().decode('utf-8').splitlines()
+        reader = csv.DictReader(decoded_file)
+        # Process the CSV data here
+        for row in reader:
+            #update_or_create data.
+            #force the cellar to the current selected cellar
+            obj, created = models.Region.objects.update_or_create(
+                cellar_id=request.session.get('cellar'),
+                name = row['name'], 
+                defaults = {
+                    'name': row['name'],
+                },
+                )
+
+        return redirect(reverse('cellar:region-list'))
+
+    return render(request, 'cellar/import.html') 
+
+@login_required(login_url='/')
+def csrCSVExport(request):
+    # Create the HttpResponse object with the appropriate CSV header.
+    response = HttpResponse(
+        content_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="CountryStateRegion.csv"'},
+    )
+    header=[]
+    for f in models.CountryStateRegion._meta.fields:
+        if models.CountryStateRegion._meta.get_field(f.name).related_model:
+            header.append(f'%s_id' % f.name)
+        else:
+            header.append(f.name)
+
+    writer = csv.writer(response)
+    writer.writerow(header)
+    qs = models.CountryStateRegion.objects.filter(cellar_id=request.session.get('cellar')).values_list()
+    for r in qs:
+        writer.writerow(r)
+
+    return response
+
+@login_required(login_url='/')
+def csrCSVUpload(request):
+
+    if request.method == 'POST':
+        csv_file = request.FILES['myfile']
+        decoded_file = csv_file.read().decode('utf-8').splitlines()
+        reader = csv.DictReader(decoded_file)
+        # Process the CSV data here
+        for row in reader:
+            #update_or_create data.
+            #force the cellar to the current selected cellar
+            obj, created = models.CountryStateRegion.objects.update_or_create(
+                cellar_id=request.session.get('cellar'),
+                country = row['country'],
+                state = row['state'],
+                region = row['region'],
+                defaults = {
+                    'country': row['country'],
+                    'state': row['state'],
+                    'region': row['region'],
+                },
+                )
+
+        return redirect(reverse('cellar:csr-list'))
+
+    return render(request, 'cellar/import.html') 
+
+@login_required(login_url='/')
+def AJAXCellInfo(request, pk):
+    if request.method != 'POST' or request.headers.get('X-Requested-With') != 'XMLHttpRequest':
+        return HttpResponseBadRequest('Invalid request')
+
+    location = get_object_or_404(
+        models.Location.objects.select_related(
+            'inventory__product__style',
+            'inventory__product__csr',
+            'inventory__cellar',
+            'inventory2__product__style',
+            'inventory2__product__csr',
+            'inventory2__cellar',
+        ),
+        pk=pk,
+    )
+    inventories = [(slot, item) for slot, item in enumerate(location.inventories, start=1) if item]
+    if not inventories:
+        return JsonResponse({'detail': 'This rack cell is empty.'}, status=404)
+
+    items = []
+    for slot, inventory in inventories:
+        product = inventory.product
+        cellar_id = inventory.cellar_id or product.cellar_id
+        inventory_queryset = models.Inventory.objects.filter(product=product)
+        if cellar_id is not None:
+            inventory_queryset = inventory_queryset.filter(cellar_id=cellar_id)
+
+        country = product.csr.country if product.csr else ''
+        state = product.csr.state if product.csr else ''
+        region = product.csr.region if product.csr else ''
+        items.append({
+            'slot': slot,
+            'name': product.name,
+            'year': product.year,
+            'style': product.style.name if product.style else '',
+            'country': country,
+            'vinyard': product.vinyard,
+            'url': product.producer_url or '',
+            'state': state,
+            'region': region,
+            'reserved': inventory.get_status_display(),
+            'instock': inventory_queryset.filter(status=models.Inventory.INSTOCK).count(),
+            'product_pk': product.pk,
+        })
+
+    return JsonResponse({**items[0], 'items': items})
+
+@login_required(login_url='/')
+def AJAXToggleConfig(request, pk):
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+    if is_ajax:
+        loc = get_object_or_404(models.Location, pk=pk)
+        active = not loc.active
+        loc.active = active
+        loc.save()
+        return JsonResponse({'status': active})
+    else:
+        return HttpResponseBadRequest('Invalid request')
+
+@login_required(login_url='/')
+def AJAXTogglePick(request, pk):
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+    data = json.load(request)
+    payload = data.get('payload')
+    user = payload['user']
+    user_obj = get_object_or_404(User, pk=user)
+
+    if not is_ajax or request.method != 'POST':
+        return HttpResponseBadRequest('Invalid request')
+
+    slot = payload.get('slot', 1)
+    if slot not in (1, 2):
+        return HttpResponseBadRequest('Invalid rack slot')
+    location = get_object_or_404(models.Location, pk=pk)
+    inventory_field = 'inventory' if slot == 1 else 'inventory2'
+    inventory = getattr(location, inventory_field)
+    if inventory is None:
+        return JsonResponse({'status': 'EMPTY'}, status=404)
+
+    cellar = inventory.cellar or location.rack.cellar
+    if inventory.status == models.Inventory.INSTOCK and inventory.request is None:
+        request_record = models.Request.objects.create(
+            cellar=cellar,
+        )
+        inventory.request = request_record
+        models.RequestInventory.objects.get_or_create(
+            request=request_record,
+            location=location,
+            inventory=inventory,
+        )
+
+    if inventory.status in (models.Inventory.RESERVED, models.Inventory.INSTOCK):
+        inventory.status = models.Inventory.SUPPLIED
+        inventory.last_actioned = timezone.now()
+        inventory.last_actioned_by = user_obj
+        inventory.save()
+        setattr(location, inventory_field, None)
+        location.save(update_fields=[inventory_field])
+        models.InventoryLocation.objects.filter(inventory=inventory).delete()
+
+    reserved_count = models.Inventory.objects.filter(cellar=cellar, status=models.Inventory.RESERVED).count()
+    return JsonResponse({'status': 'OK', 'badgereserved': reserved_count})
+
+@login_required(login_url='/')
+def AJAXToggleRack(request, pk):
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+    if request.method != 'POST' or not is_ajax:
+        return HttpResponseBadRequest('Invalid request')
+
+    data = json.load(request)
+    payload = data.get('payload')
+    product_pk = payload['product_pk']
+    slot = payload.get('slot', 1)
+    if slot not in (1, 2):
+        return HttpResponseBadRequest('Invalid rack slot')
+    action = payload.get('action')
+    if action not in (None, 'allocate', 'unrack'):
+        return HttpResponseBadRequest('Invalid rack action')
+
+    product = get_object_or_404(models.Product, pk=product_pk)
+    p_name = product.name
+    p_year = product.year
+    p_color = product.style.colour
+
+    loc = get_object_or_404(models.Location, pk=pk)
+    cellar = loc.rack.cellar or product.cellar
+    inventory_field = 'inventory' if slot == 1 else 'inventory2'
+    current_inventory = getattr(loc, inventory_field)
+
+    if current_inventory is not None:
+        if action == 'allocate':
+            return JsonResponse({'status': 'OCCUPIED'})
+        if current_inventory.product_id != product.pk:
+            return JsonResponse({'status': 'OCCUPIED'})
+        if current_inventory.status != models.Inventory.INSTOCK:
+            return JsonResponse({'status': 'OCCUPIED'})
+        current_inventory.status = models.Inventory.UNRACKED
+        current_inventory.save(update_fields=['status'])
+        setattr(loc, inventory_field, None)
+        loc.save(update_fields=[inventory_field])
+        models.InventoryLocation.objects.filter(inventory=current_inventory).delete()
+    else:
+        if action == 'unrack':
+            return JsonResponse({'status': 'EMPTY'})
+        unracked_inventory = models.Inventory.objects.filter(
+            cellar=cellar,
+            product=product,
+            status=models.Inventory.UNRACKED,
+        ).exclude(
+            Q(location_inventory__isnull=False)
+            | Q(location_inventory2__isnull=False)
+        ).first()
+        if unracked_inventory is None:
+            return JsonResponse({'status': 'NA'})
+        unracked_inventory.status = models.Inventory.INSTOCK
+        unracked_inventory.save(update_fields=['status'])
+        setattr(loc, inventory_field, unracked_inventory)
+        loc.save(update_fields=[inventory_field])
+        models.InventoryLocation.objects.get_or_create(
+            cellar=cellar,
+            inventory=unracked_inventory,
+            location=loc,
+        )
+
+    badgeunracked = models.Inventory.objects.values('product').filter(
+        status=models.Inventory.UNRACKED,
+    ).distinct().count()
+    unracked = models.Inventory.objects.filter(
+        cellar=cellar,
+        product=product,
+        status=models.Inventory.UNRACKED,
+    ).count()
+    return JsonResponse({
+        'status': 'OK',
+        'unracked': unracked,
+        'badgeunracked': badgeunracked,
+        'name': p_name,
+        'year': p_year,
+        'color': p_color,
+        'slot': slot,
+    })
+
+@login_required(login_url='/')
+def AJAXCart(request):
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+    if is_ajax:
+        return JsonResponse({'cart': request.session.get('cart',[])})
+    else:
+        return HttpResponseBadRequest('Invalid request')

@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% load help_tags %}
+{% load django_bootstrap5 %}
+{% bootstrap_messages %}
+
+{% block title %}List Help{% endblock %}
+
+{% block content %}
+<div class="container">
+  {# navbar user namespace #}
+  {% navbar request.user 'help' %}
+
+</div>
+<div class="container">
+  <div class="d-inline-flex flex-row mb-3">
+    <h2>Function Help</h2> {% help_tag 'help' 'help_list' %}
+  </div>
+
+
+  {% for help in object_list %}
+  <div class="row">
+    {# tag type create a linked record or not depending on access to the target #}
+
+    {# a_tag(target_function key display_text user_role) #}
+    <div class="col">{{ help.namespace }}:
+    {% a_tag 'help' 'help_update' help.id help.help_ref %} </div>
+    <div class="col">{% a_button_tag 'help' 'help_update' 'Update' help.id %}
+    {% a_button_tag 'help' 'help_show' 'Show' help.id %}</div>
+  </div>
+  {% empty %}
+    <div class="col">No Help yet.</div>
+
+  {% endfor %}
+
+</div>
+
+{% endblock %}

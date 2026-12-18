@@ -1,0 +1,227 @@
+from django.utils import timezone
+from django.db import models
+from django.contrib.auth.models import User,Group
+from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
+from django.urls import reverse_lazy
+
+app_name='cellar'
+
+class Cellar(models.Model):
+    name =  models.CharField(max_length=200)
+    description =  models.CharField(blank=True, max_length=200, null=True)
+    cellar_group = models.ForeignKey(Group, on_delete=models.CASCADE, blank=True, null=True, related_name='cellar_group')
+    owner = models.ForeignKey(User, on_delete=models.CASCADE, blank=True, null=True, related_name='cellar_owner')
+    active = models.BooleanField(default=True)
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        role = Group.objects.filter(name='Cellar_Admin')[0]
+        CellarUser.objects.update_or_create(cellar=self,user=self.owner,role=role)
+    def __str__(self):
+        return self.name
+    def get_absolute_url(self):
+        target = reverse_lazy('cellar:cellar-update',args=str(self.id))
+        return target
+       
+class CellarUser(models.Model):
+    cellar = models.ForeignKey(Cellar, on_delete=models.CASCADE, related_name='cellaruser_cellar')
+    user   = models.ForeignKey(User, on_delete=models.CASCADE, related_name='cellaruser_user')
+    role   = models.ForeignKey(Group, on_delete=models.CASCADE, related_name='cellaruser_role')
+    active = models.BooleanField(default=True)
+    class Meta:
+        unique_together = ('cellar', 'user')
+    def __str__(self):
+        return self.user.username
+    def get_absolute_url(self):
+        target = reverse_lazy('cellar:cellaruser-update',args=str(self.id))
+        return target
+    
+class Rack(models.Model):
+    cellar = models.ForeignKey(Cellar, on_delete=models.CASCADE, related_name='rack_cellar', null=True)
+    name =  models.CharField(max_length=200,unique=True)
+    description =  models.CharField(blank=True,null=True, max_length=200)
+    active = models.BooleanField(default=True)
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        Location.objects.update_or_create(rack=self,row=1,column=1,active=True)
+    def __str__(self):
+        return self.name
+    class Meta:
+        unique_together = ('cellar', 'name')
+    def get_absolute_url(self):
+        target = reverse_lazy('cellar:rack-update',args=str(self.id))
+        return target
+
+
+class Style(models.Model):
+    name = models.CharField(max_length=200,unique=True)
+    description = models.CharField(max_length=200,blank=True, null=True)
+    colour = models.CharField(max_length=7, default="#ffffff")
+    cellar = models.ForeignKey(Cellar, on_delete=models.CASCADE, related_name='style_cellar', blank=True, null=True)
+    active = models.BooleanField(default=True)
+ 
+    def __str__(self):
+        return self.name
+    def get_absolute_url(self):
+        return reverse_lazy('cellar:style-update', kwargs={'pk': self.pk})
+
+
+class CountryStateRegion(models.Model):
+    country = models.CharField(max_length=100)
+    state   = models.CharField(max_length=100)
+    region  = models.CharField(max_length=100)
+    cellar  = models.ForeignKey(Cellar, on_delete=models.CASCADE, related_name='csr_cellar', blank=True, null=True)
+    active = models.BooleanField(default=True)
+    class Meta:
+        unique_together = ('cellar', 'country', 'state', 'region')
+  
+    def __str__(self):
+        return self.country+', '+ self.state+', '+ self.region
+    def get_absolute_url(self):
+        target = reverse_lazy('cellar:csr-update', kwargs={'pk': self.pk})
+        return target
+
+
+class Product(models.Model):
+
+    cellar = models.ForeignKey(Cellar, on_delete=models.CASCADE, related_name='product_cellar')
+    name   =  models.CharField(max_length=200)
+    year   =  models.DecimalField(default=2020, max_digits=4, decimal_places=0)
+    style  = models.ForeignKey(Style, on_delete=models.CASCADE, related_name='product_style')
+    vinyard = models.CharField(blank=True, max_length=200)
+    csr = models.ForeignKey(CountryStateRegion, blank=True, null=True, on_delete=models.CASCADE, related_name='product_csr', verbose_name='Region')
+    current_value = models.DecimalField(blank=True, default=0, max_digits=6, decimal_places=2)
+    producer_url = models.URLField(blank=True, max_length=200,verbose_name='Web Page')
+    active = models.BooleanField(default=True)
+    class Meta:
+        unique_together = ('cellar','name', 'year',)
+    
+    def get_absolute_url(self):
+        target = reverse_lazy('cellar:product-update', args=[self.id])
+        return target
+       
+    def get_display_name(self):
+        return "Products"        
+    def __str__(self):
+        return self.name + '-' + str(self.year)
+
+class Purchase(models.Model):
+    def valid_volume(original_value, value,pk):
+        unracked = 0
+        if pk:
+            unracked = Inventory.objects.filter(status='U',purchase_id=pk).count()
+        #processed = Inventory.objects.filter(status__in=('R','S'),purchase_id=self.id).count()
+        remove = original_value - value
+        if remove > unracked:
+            raise ValidationError('Only unracked products can be removed from this purchase')
+        return value
+
+    cellar = models.ForeignKey(Cellar, on_delete=models.CASCADE,  related_name='purchase_cellar')
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='purchase_product')
+    purchase_price = models.DecimalField(max_digits=6, decimal_places=2, validators=[MinValueValidator(0)])
+    purchased_by = models.CharField(blank=True, null=True, max_length=200)
+    purchased_on = models.DateTimeField(blank=True, null=True,default=timezone.now)
+    volume = models.PositiveIntegerField(blank=True, null=True, validators=[MinValueValidator(0)])
+    active = models.BooleanField(default=True)
+
+    def get_absolute_url(self):
+        target = reverse_lazy('cellar:purchase-update',args=str(self.id))
+        return target
+
+    def get_display_name(self):
+        return "Purchases"       
+    def __str__(self):
+        return self.product.name+'-'+ str(self.product.year) +':'+self.purchased_on.strftime("%d/%m/%Y, %H:%M:%S")
+    
+    __original_volume = 0
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.volume:
+            self.__original_volume = self.volume
+
+    def save(self, **kwargs):
+        #check if purchase volume has changed
+        #remove unracked inventory if volume reduced
+        #check available stock
+        super().save(**kwargs)  # Call the "real" save() method.
+ 
+        if self.__original_volume > getattr(self, 'volume'):
+            remove = self.__original_volume - getattr(self, 'volume')
+            #remove unracked items
+            to_delete = Inventory.objects.filter(status='U',purchase=self)[:remove]
+            for r in to_delete:
+                 Inventory.objects.filter(pk=r.pk).update(status='X')
+        if self.__original_volume < getattr(self, 'volume'):
+            #add record/s
+            add = getattr(self, 'volume') - self.__original_volume
+            for i in range(add):
+                Inventory.objects.create(cellar=self.cellar,product=self.product,status='U',purchase=self)
+ 
+
+class Request(models.Model):
+    cellar = models.ForeignKey(Cellar, on_delete=models.CASCADE, related_name='request_cellar', null=True)
+    requested_on = models.DateTimeField(default=timezone.now)
+    required_on = models.DateTimeField(default=timezone.now)
+    active = models.BooleanField(default=True)
+    def get_absolute_url(self):
+        target = reverse_lazy('cellar:request',args=str(self.id))
+        return target
+
+    def __str__(self):
+        return str(self.id)    
+
+
+class Inventory(models.Model):
+
+    INSTOCK  = "I" # Availble racked ready to be selected
+    UNRACKED = "U" # stock that has not been racked
+    RESERVED = "R" # stock that has been requested but not supplied
+    DECLINED = "D"  # when a requested item is rejected
+    SUPPLIED = "S" # inventory satisfying a request
+    RETURNED = "E" # inventory returned, new Unracked record created
+    DELETED  = "X" # Purchase deleted
+    STATUS_CHOICES = [
+        (INSTOCK,  "In Stock"),
+        (UNRACKED, "Unracked"),
+        (RESERVED, "Reserved"),
+        (DECLINED, "Declined"),
+        (SUPPLIED, "Supplied"),
+        (RETURNED, "Returned"),
+        (DELETED,  "Deleted"),
+    ]
+
+    cellar           = models.ForeignKey(Cellar, on_delete=models.CASCADE, related_name='inventory_cellar', null=True)
+    product          = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='inventory_product')
+    status           = models.CharField(max_length=1, default=UNRACKED, choices=STATUS_CHOICES)
+    purchase         = models.ForeignKey(Purchase, on_delete=models.CASCADE, blank=True, null=True, related_name='inventory_purchase')
+    request          = models.ForeignKey(Request, on_delete=models.SET_NULL, blank=True, null=True, related_name='inventory_request')
+    last_actioned    = models.DateTimeField(default=timezone.now) #data of last action
+    last_actioned_by = models.ForeignKey(User, on_delete=models.SET_NULL, blank=True, null=True, related_name='inventory_actioned_by')
+
+
+class Location(models.Model): 
+    rack      = models.ForeignKey(Rack, on_delete=models.CASCADE)
+    row       = models.IntegerField()
+    column    = models.IntegerField()
+    active    = models.BooleanField(default=True)
+    inventory = models.ForeignKey(Inventory, blank=True, null=True, on_delete=models.SET_NULL, related_name='location_inventory')
+    inventory2 = models.ForeignKey(Inventory, blank=True, null=True, on_delete=models.SET_NULL, related_name='location_inventory2')
+
+    @property
+    def inventories(self):
+        return (self.inventory, self.inventory2)
+
+
+class RequestInventory(models.Model):
+    request   = models.ForeignKey(Request,  on_delete=models.CASCADE, related_name='cart_request', null=True)
+    location  = models.ForeignKey(Location,  on_delete=models.CASCADE, related_name='cart_location', null=True)
+    inventory = models.ForeignKey(Inventory, on_delete=models.CASCADE, related_name='cart_inventory', null=True)
+
+
+class InventoryLocation(models.Model):
+    cellar    = models.ForeignKey(Cellar, on_delete=models.CASCADE, related_name='location_cellar', null=True)
+    location  = models.ForeignKey(Location,  on_delete=models.CASCADE, related_name='inventory_location', null=True)
+    inventory = models.ForeignKey(Inventory, on_delete=models.CASCADE, related_name='location_inv', null=True)
+
+

@@ -1,0 +1,58 @@
+
+
+<nav class="navbar navbar-expand-lg navbar-light bg-light">
+    <div class="container-fluid">
+        <a class="navbar-brand" href="cellar/">OurCellar</a>
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarSupportedContent" aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+        <div class="collapse navbar-collapse" id="navbarSupportedContent">
+            <ul class="navbar-nav me-auto mb-2 mb-lg-0">
+       
+
+                {% if can_manage_cellar %}
+                {% include "cellar/navbar_cellar.html" %}
+                {% include "cellar/navbar_products.html" %}
+                {% endif %}
+                {% if request.session.rack %}
+                    <li class="nav-item">
+                        <a class="nav-link" href="cellar/request/list/">Pick lists</a>
+                    </li>
+
+                    <li class="nav-item">
+                        <a class="nav-link" href="cellar/inventory/list/">Inventory</a>
+                    </li>
+                {% endif %}
+                {% include "cellar/navbar_extracts.html" %}
+                {% include "cellar/navbar_account.html" %}
+                {% if request.user.is_staff and active_cellar_role.name == "Admin" %}
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'admin:index' %}">Admin</a>
+                </li>
+                {% endif %}
+                {% if cellar_access_roles|length > 1 %}
+                <li class="nav-item dropdown">
+                    <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                        Access: {{ active_cellar_role.name|default:"Select mode" }}
+                    </a>
+                    <ul class="dropdown-menu">
+                        {% for role in cellar_access_roles %}
+                        <li><a class="dropdown-item" href="{% url 'help:change_role' role.pk %}">{{ role.name }}</a></li>
+                        {% endfor %}
+                    </ul>
+                </li>
+                {% endif %}
+
+            </ul>
+            {% include "cellar/navbar_search.html" %}
+        </div>
+
+    </div>
+</nav>
+
+
+<form id="logoutform" method="POST" action="{% url 'logout' %}">
+    {% csrf_token %}
+    <input type="hidden">
+</form>
+

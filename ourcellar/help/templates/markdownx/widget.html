@@ -1,0 +1,19 @@
+
+  <ul class="nav nav-tabs" role="tablist">
+    <li class="nav-item" role="presentation">
+      <a class="nav-link active" id="simple-tab-01" data-bs-toggle="tab" href="#{{widget.name}}-write-tab" role="tab" aria-controls="simple-tabpanel-0" aria-selected="true">Write</a>
+    </li>
+    <li class="nav-item" role="presentation">
+      <a class="nav-link" id="simple-tab-11" data-bs-toggle="tab" href="#{{widget.name}}-preview-tab" role="tab" aria-controls="simple-tabpanel-1" aria-selected="false">Preview</a>
+    </li>
+  </ul>
+  <div class="markdownx tab-content pt-1" id="tab-content">
+    <div class="tab-pane active" id="{{widget.name}}-write-tab"   role="tabpanel" aria-labelledby="simple-tab-01">{% include 'django/forms/widgets/textarea.html' %}</div>
+      <div class="tab-pane"      id="{{widget.name}}-preview-tab" role="tabpanel" aria-labelledby="simple-tab-11">
+        <div class="card mb-3">
+          <div class="card-body ">
+            <div class="markdownx-preview"></div>
+          </div>
+        </div>
+      </div>
+    </div>

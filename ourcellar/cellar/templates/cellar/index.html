@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+
+{% block navbar %}
+    {% include "cellar/navbar.html" with search='FALSE' %}
+{% endblock navbar %}
+
+
+{% block content %}
+<br>
+ 
+
+<div class="container border border-3 rounded">
+    Welcome {{ request.user }} ({{ active_cellar_role.name }})
+    <h4>To Do</h4>
+    <a>
+        <li>Create Cellar </li>
+        <ul>
+            <li>support creating a new user if required when defining a cellar</li>
+            <li>Create a default rack</li>
+        </ul>
+
+        <li>Images from camera</li>
+        <ul>
+            <li>Label front and rear</li>
+            <li>barcode extract from label</li>
+        </ul>
+\
+
+        <li>HTTPS</li>
+        <li>EMAIL</li>
+        <li>Get a domain</li>
+    </a>
+</div>
+
+{% endblock content %}

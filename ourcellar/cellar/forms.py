@@ -1,0 +1,329 @@
+from django import forms
+#from django.forms.models import ModelChoiceIterator
+from cellar import models 
+from django.contrib.auth.models import User, Group
+from django.forms.widgets import TextInput
+#from django.core.validators import MinValueValidator, MaxValueValidator
+from django_select2 import forms as s2forms
+from django.db.models import Count, Q
+#from django.db import models as dmodels
+#from django.template import loader
+from django.utils.safestring import mark_safe
+
+
+class DateInput(forms.DateInput):
+    input_type = 'date'
+
+class UserForm(forms.Form):
+    email = forms.EmailField(label="email", max_length=100,required=True,widget=forms.TextInput(attrs={"class":"p-1 form-control"}))
+    firstname = forms.CharField(label="First name", max_length=100,required=True,widget=forms.TextInput(attrs={"class":"p-1 form-control"}))
+    lastname = forms.CharField(label="Last name", max_length=100,required=True,widget=forms.TextInput(attrs={"class":"p-1 form-control"}))
+    role = forms.ChoiceField(label="Role", required=True,widget=forms.Select(attrs={"class":"form-select"}), choices=(('Cellar_Admin','Cellar Admin'),
+                                ('Cellar_User','Cellar User'),
+                                ('Cellar_Guest','Cellar Guest')))
+    class Meta:
+       widgets = {
+            'email': forms.TextInput(attrs={"class":"p-1 form-control"}),
+            'firstname': forms.TextInput(attrs={"class":"p-1 form-control"}),
+            'lastname': forms.TextInput(attrs={"class":"p-1 form-control"}),
+            'role': forms.Select(attrs={"class":"p-1 form-control"}),
+        }
+       
+
+class Cellar_Form(forms.ModelForm):
+    class Meta:
+        model = models.Cellar
+        fields=[
+            'name',
+            'description',
+            'owner',
+        ]
+        widgets = {
+            'name': forms.TextInput(attrs={"class":"p-1 form-control"}),
+            'description': forms.TextInput(attrs={"class":"p-1 form-control"}),
+            'owner': forms.Select(attrs={"class":"p-1 form-control"}),
+        }
+
+class Cellar_Update_Form(forms.ModelForm):
+    class Meta:
+        model = models.Cellar
+        fields=[
+            'description',
+            'owner',
+            'name',
+        ]
+        widgets = {
+            'name': forms.HiddenInput(),
+            'description': forms.HiddenInput(),
+            'owner': forms.Select(attrs={"class":"p-1 form-control"}),
+        }
+
+class CellarUser_Form(forms.ModelForm):
+    class Meta:
+        model = models.CellarUser
+        fields=[
+            'cellar',
+            'user',
+            'role',
+        ]
+        widgets = {
+            'cellar': forms.HiddenInput(),
+            'user': forms.Select(attrs={"class":"p-1 form-control"}),
+            'role': forms.Select(attrs={"class":"p-1 form-control"}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super(CellarUser_Form, self).__init__(*args, **kwargs)
+        if self.instance:
+            self.fields['role'].queryset = Group.objects.filter(name__in=('Cellar_User','Cellar_Admin','Cellar_Guest'))
+        if self.instance:
+            self.fields['user'].queryset = User.objects.exclude(username='ADMIN')
+
+class CellarUser_Update_Form(forms.ModelForm):
+    error_css_class = "form-control is-invalid"
+    class Meta:
+        model = models.CellarUser
+        fields=[
+            'cellar',
+            'user',
+            'role',
+        ]
+        widgets = {
+            'cellar': forms.HiddenInput(),
+            'user': forms.HiddenInput(),
+            'role': forms.Select(attrs={"class":"form-select"}),
+        }
+
+    def __init__(self, *args, request=None, **kwargs):
+        super(CellarUser_Update_Form, self).__init__(*args, **kwargs)
+        if self.instance:
+            self.fields['role'].queryset = Group.objects.filter(name__in=('Cellar_User','Cellar_Admin','Cellar_Guest'))
+        if self.instance:
+            self.fields['user'].queryset = User.objects.exclude(username='Admin')
+        self.request = request  # perhaps you want to set the request in the Form
+
+    def clean_role(self):
+        cleaned_data = super().clean()
+        role = self.cleaned_data['role']
+        if cleaned_data['user'].username.lower() == self.request.session['owner'].lower():
+            self.add_error("role", "User cannot update their own profile.")
+        return role
+
+class Rack_Form(forms.ModelForm):
+    cellar = forms.ModelChoiceField(
+        queryset=models.Cellar.objects.all(),
+        required=False,
+        empty_label="Standalone rack (no cellar)",
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
+
+    class Meta:
+        model = models.Rack
+        fields=[
+            'name',
+            'description',
+            'cellar',
+        ]
+        widgets = {
+            'name': forms.TextInput(),
+            'description': forms.TextInput()
+        }
+
+class Style_Form(forms.ModelForm):
+    class Meta:
+        model = models.Style
+        fields=[
+            'name',
+            'description',
+            'colour',
+            'cellar',
+        ]
+        widgets = {
+            'colour': TextInput(attrs={'type': 'color', "list":"colours"}),
+            'cellar': forms.HiddenInput(),
+            'name': forms.TextInput(),
+            'description': forms.TextInput()
+        }
+
+class CSRWidget(s2forms.ModelSelect2Widget):
+    search_fields = [
+        "country__icontains",
+        "state__icontains",
+        "region__icontains",
+    ]
+
+class CSR_Form(forms.ModelForm):
+    
+    class Meta:
+        model = models.CountryStateRegion
+        fields=[
+            'country',
+            'state',
+            'region',
+            'cellar'
+        ]
+        widgets = {
+            'cellar': forms.HiddenInput(),
+            'country': forms.TextInput(attrs={"class":"p-1 form-control"}),
+            'state': forms.TextInput(attrs={"class":"p-1 form-control"}),
+            'region': forms.TextInput(attrs={"class":"p-1 form-control"}),
+        }
+
+
+class Product_Form(forms.ModelForm):
+
+#    stock = forms.IntegerField(min_value=0, max_value=100,initial=0,widget=forms.NumberInput(attrs={"class":"p-1 form-control"}))
+    current_value = forms.DecimalField(min_value=0, max_value=1000,decimal_places=2,initial=0,widget=forms.NumberInput(attrs={"class":"p-1 form-control"}))
+    year = forms.DecimalField(min_value=1950, max_value=2100,decimal_places=0,initial=2020,widget=forms.NumberInput(attrs={"class":"p-1 form-control"}))
+   # producer_url = forms.CharField(help_text='producer.com.au',widget=forms.TextInput(attrs={"class":"p-1 form-control"}))
+
+    class Meta:
+        model = models.Product
+        fields = [
+            'name', 
+            'year',
+            'vinyard', 
+            'csr',
+            'style',
+            'current_value',
+            'producer_url',
+            'cellar',
+        ]
+        widgets = {
+            'cellar': forms.HiddenInput(),
+            'name': forms.TextInput(attrs={"class":"p-1 form-control"}),
+            'vinyard': forms.TextInput(attrs={"class":"p-1 form-control"}),
+            'producer_url': forms.TextInput(attrs={"class":"p-1 form-control",'placeholder': 'Search'}),
+            'current_value': forms.TextInput(attrs={"class":"p-1 form-control"}),
+            'style': forms.Select(attrs={"class":"p-1 form-select"}),
+            'csr': CSRWidget(attrs={"class":"p-1 form-control"}),
+           
+        }
+    def __init__(self, *args, **kwargs):
+        self._cellar = kwargs.pop('cellar',None)
+        super().__init__(*args, **kwargs)
+
+        if self._cellar:
+            if self.instance:
+                self.fields['csr'].queryset = models.CountryStateRegion.objects.filter(Q(active=True, cellar_id=self._cellar)|Q(active=True, cellar_id=None))
+            if self.instance:
+                self.fields['style'].queryset = models.Style.objects.filter(Q(active=True, cellar_id=self._cellar)|Q(active=True, cellar_id=None))
+        else:
+            if self.instance:
+                self.fields['csr'].queryset = models.CountryStateRegion.objects.filter(active=True)
+            if self.instance:
+                self.fields['style'].queryset = models.Style.objects.filter(active=True)
+
+class Product_Update_Form(forms.ModelForm):
+
+    current_value = forms.DecimalField(min_value=0, max_value=1000,decimal_places=2,initial=0,widget=forms.NumberInput(attrs={"class":"p-1 form-control"}))
+    year = forms.DecimalField(min_value=1950, max_value=2100,decimal_places=0,initial=2020,widget=forms.NumberInput(attrs={"class":"p-1 form-control"}))
+
+    class Meta:
+        model = models.Product
+        fields = [
+            'name', 
+            'year',
+            'vinyard', 
+            'csr',
+            'style',
+            'current_value',
+            'producer_url',
+            'cellar',
+        ]
+        widgets = {
+            'cellar': forms.HiddenInput(),
+            'name': forms.TextInput(attrs={"class":"p-1 form-control"}),
+            'vinyard': forms.TextInput(attrs={"class":"p-1 form-control"}),
+            'producer_url': forms.TextInput(attrs={"class":"p-1 form-control",'placeholder': 'example.com.au'}),
+            'current_value': forms.TextInput(attrs={"class":"p-1 form-control"}),
+            'style': forms.Select(attrs={"class":"p-1 form-select"}),
+            'csr': CSRWidget(attrs={"class":"p-1 form-control",'placeholder': 'Select Country, State, Region'}),
+        }
+    def __init__(self, *args, **kwargs):
+        self._cellar = kwargs.pop('cellar',None)
+        super().__init__(*args, **kwargs)
+
+        if self._cellar:
+            if self.instance:
+                self.fields['csr'].queryset = models.CountryStateRegion.objects.filter(Q(active=True, cellar_id=self._cellar)|Q(active=True, cellar_id=None))
+            if self.instance:
+                self.fields['style'].queryset = models.Style.objects.filter(Q(active=True, cellar_id=self._cellar)|Q(active=True, cellar_id=None))
+        else:
+            if self.instance:
+                self.fields['csr'].queryset = models.CountryStateRegion.objects.filter(active=True)
+            if self.instance:
+                self.fields['style'].queryset = models.Style.objects.filter(active=True)
+
+
+class Purchase_Form(forms.ModelForm):
+
+    class Meta:
+        model = models.Purchase
+
+        fields = [
+            'cellar',
+            'product', 
+            'purchased_by', 
+            'purchased_on', 
+            'volume',
+            'purchase_price', 
+            ]
+        widgets = {
+            'product': forms.Select(attrs={"class":"p-1 form-control'"}),
+            'purchased_on': DateInput(attrs={"class":"p-1 form-control"}),
+            'purchased_by': forms.TextInput(attrs={"class":" p-1 form-control"}),
+            'cellar': forms.HiddenInput(),
+            'purchase_price':forms.NumberInput(attrs={"class":"p-1 form-control"}),
+            'volume': forms.NumberInput(attrs={"class":"p-1 form-control"})
+        }
+
+    def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.fields["product"].disabled = True
+
+class Purchase_Update_Form(forms.ModelForm):
+
+    class Meta:
+        model = models.Purchase
+
+        fields = [
+            'cellar',
+            'product',
+            'purchase_price', 
+            'purchased_by', 
+            'purchased_on', 
+            'volume',]
+        widgets = {
+            'product': forms.Select(attrs={"class":"p-1 form-control'"}),
+            'purchased_on': DateInput(attrs={"class":"p-1 form-control"}),
+            'purchased_by': forms.TextInput(attrs={"class":"p-1 form-control"}),
+            'cellar': forms.HiddenInput(),
+            'purchase_price':forms.NumberInput(attrs={"class":"p-1 form-control"}),
+            'volume': forms.NumberInput(attrs={"class":"p-1 form-control"})
+        }
+    def __init__(self, *args, **kwargs):
+        super(Purchase_Update_Form, self).__init__(*args, **kwargs)
+        self.fields['product'].disabled = True
+
+    def clean_volume(self):
+        cleaned_data = super().clean()
+
+        value = cleaned_data['volume']
+        original_value = self.instance.volume
+        unracked = 0
+        if original_value:
+            unracked = models.Inventory.objects.filter(status='U',purchase=self.instance).count()
+        remove = original_value - value
+        if remove > unracked:
+            self.add_error("volume",'Only unracked products can be removed from this purchase')
+        return value
+    
+class Request_Form(forms.ModelForm):
+    class Meta:
+        model = models.Request
+        fields = [
+            'requested_on', 
+            ]
+
+
