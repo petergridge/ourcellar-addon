@@ -1,6 +1,6 @@
-# OurCellar
+# HA Cellar
 
-OurCellar is a wine-cellar inventory and rack management add-on. Open its web
+HA Cellar is a wine-cellar inventory and rack management add-on. Open its web
 interface from the Home Assistant sidebar after starting the add-on.
 
 ## Configuration
@@ -22,6 +22,9 @@ same names are kept unchanged.
 In Configure Rack, choose a one- or two-bottle capacity before adding a row or
 column. Select an existing cell to change its capacity or enabled state. Pick or
 unrack a bottle in position 2 before reducing a cell to one-bottle capacity.
+
+Cellar selection is hidden in the main interface. New racks use the current
+default cellar; existing cellars and racks are retained.
 
 The sidebar uses Home Assistant ingress. Port 8000 is also available on the
 local network; do not expose it directly to the internet.

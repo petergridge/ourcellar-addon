@@ -1,5 +1,5 @@
-name: "OurCellar"
-version: "1.0.58"
+name: "HA Cellar"
+version: "1.0.59"
 slug: "ourcellar"
 description: "Wine cellar inventory and rack management"
 homeassistant: "2026.12.0"
@@ -12,11 +12,11 @@ arch:
 ports:
   8000/tcp: 8000
 ports_description:
-  8000/tcp: "OurCellar web interface"
+  8000/tcp: "HA Cellar web interface"
 ingress: true
 ingress_port: 8000
 panel_icon: "mdi:glass-wine"
-panel_title: "OurCellar"
+panel_title: "HA Cellar"
 options:
   allowed_hosts: "localhost,127.0.0.1,homeassistant,homeassistant.local"
   admin_username: "admin"

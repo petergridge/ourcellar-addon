@@ -12,14 +12,16 @@ register = template.Library()
 app_name = 'help'
 
 def is_there_children(parent,p_role):
-  '''ensure that we only include children that user has access to'''
-  HTML = ''
-  children = MenuItem.objects.filter(parent=parent).order_by('order').all()
-  for item in children:
-      roleobj = get_object_or_404(Role,pk=p_role)
-      if has_access(item.function, roleobj):
-        HTML += '<li > <a class="dropdown-item" href="' + item.function.target +'">' + item.name + '</a> </li>'
-  return HTML
+    '''ensure that we only include children that user has access to'''
+    HTML = ''
+    children = MenuItem.objects.filter(parent=parent).order_by('order').all()
+    for item in children:
+        roleobj = get_object_or_404(Role,pk=p_role)
+        if roleobj.namespace == 'cellar' and item.function and item.function.name.removeprefix('cellar:').startswith(('cellar-', 'cellaruser-')):
+            continue
+        if has_access(item.function, roleobj):
+            HTML += '<li > <a class="dropdown-item" href="' + item.function.target +'">' + item.name + '</a> </li>'
+    return HTML
 
 
 from django.shortcuts import get_object_or_404
@@ -67,6 +69,8 @@ def navbar(p_user, p_namespace, p_menu=None):
     }
 
     for item in menuitems:
+        if p_namespace == 'cellar' and item.function and item.function.name.removeprefix('cellar:').startswith(('cellar-', 'cellaruser-')):
+            continue
         if p_namespace == 'cellar' and item.function is None and item.name.casefold() == 'extracts':
             continue
         if (

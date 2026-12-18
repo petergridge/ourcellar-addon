@@ -113,8 +113,7 @@ class Rack_Form(forms.ModelForm):
     cellar = forms.ModelChoiceField(
         queryset=models.Cellar.objects.all(),
         required=False,
-        empty_label="Standalone rack (no cellar)",
-        widget=forms.Select(attrs={"class": "form-select"}),
+        widget=forms.HiddenInput(),
     )
 
     class Meta:

@@ -18,9 +18,9 @@ from django.contrib import admin
 from django.urls import include, path, re_path as url
 from cellar import views
 
-admin.site.site_header = "WineKnow Admin"
-admin.site.site_title  = "WineKnow Admin Portal"
-admin.site.index_title = "Welcome to the WineKnow Admin Portal"
+admin.site.site_header = "HA Cellar Admin"
+admin.site.site_title  = "HA Cellar Admin"
+admin.site.index_title = "HA Cellar Administration"
 
 app_name = 'cellar'
  

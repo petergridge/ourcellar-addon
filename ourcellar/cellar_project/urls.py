@@ -22,9 +22,9 @@ from help.views import custom_permission_denied_view
 from help.utils import process_urls
 #from help.views import build_role_for_namespace
 
-admin.site.site_header = "WineKnow Admin"
-admin.site.site_title  = "WineKnow Admin Portal"
-admin.site.index_title = "Welcome to the WineKnow Admin Portal"
+admin.site.site_header = "HA Cellar Admin"
+admin.site.site_title  = "HA Cellar Admin"
+admin.site.index_title = "HA Cellar Administration"
 
 handler403 = custom_permission_denied_view
 

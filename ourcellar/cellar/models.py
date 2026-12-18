@@ -126,8 +126,7 @@ class Purchase(models.Model):
     active = models.BooleanField(default=True)
 
     def get_absolute_url(self):
-        target = reverse_lazy('cellar:purchase-update',args=str(self.id))
-        return target
+        return reverse_lazy('cellar:purchse-update', kwargs={'pk': self.pk})
 
     def get_display_name(self):
         return "Purchases"       

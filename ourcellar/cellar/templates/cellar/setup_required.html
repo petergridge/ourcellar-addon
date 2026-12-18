@@ -1,11 +1,13 @@
 {% extends "base.html" %}
 
-{% block title %}Set up OurCellar{% endblock %}
+{% block title %}Set up HA Cellar{% endblock %}
 
 {% block content %}
 <main class="container py-4">
-    <h1>Set up OurCellar</h1>
-    <p>No active rack exists yet. Create a cellar and an active rack in Django administration, then reload this page.</p>
-    <a class="btn btn-primary" href="{% url 'admin:index' %}">Open Django administration</a>
+    <h1>Set up HA Cellar</h1>
+    <p>No active rack exists yet. Create a rack or ask an administrator to restore one.</p>
+    {% if can_manage_cellar %}
+    <a class="btn btn-primary" href="{% url 'cellar:rack-add' %}">Create rack</a>
+    {% endif %}
 </main>
 {% endblock %}

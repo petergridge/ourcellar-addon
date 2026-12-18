@@ -353,7 +353,10 @@ class RackCreateView(LoginRequiredMixin,UserPassesTestMixin,CreateView):
         return {'cellar': cellar} if cellar else {}
 
     def form_valid(self, form):
-        self.object = form.save()
+        self.object = form.save(commit=False)
+        if self.object.cellar_id is None and self.request.session.get('cellar'):
+            self.object.cellar_id = self.request.session['cellar']
+        self.object.save()
         self.request.session['rack'] = self.object.id
         self.request.session['rack_name'] = form.cleaned_data['name']
         if self.object.cellar_id is not None:

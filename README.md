@@ -1,13 +1,13 @@
-# OurCellar Home Assistant add-on
+# HA Cellar Home Assistant add-on
 
-OurCellar manages wine inventory, rack locations, and pick lists.
+HA Cellar manages wine inventory, rack locations, and pick lists.
 
 ## Install
 
 1. In Home Assistant, open **Settings > Add-ons > Add-on Store**.
 2. Open the menu, select **Repositories**, and add:
    `https://github.com/petergridge/ourcellar-addon`
-3. Find **OurCellar** in the store and install it.
+3. Find **HA Cellar** in the store and install it.
 4. Configure `allowed_hosts`, `admin_username`, and a strong `admin_password`.
 5. Start the add-on and open it from the sidebar.
 

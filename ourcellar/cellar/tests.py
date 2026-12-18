@@ -14,7 +14,7 @@ from django.contrib.auth.models import Group, User
 
 from cellar.bootstrap import create_default_cellar_and_rack, ensure_cellar_roles
 from cellar_project.ingress import IngressPrefixMiddleware
-from cellar.models import Cellar, CellarUser, CountryStateRegion, Inventory, Location, Product, Rack, Request, RequestInventory, Style
+from cellar.models import Cellar, CellarUser, CountryStateRegion, Inventory, Location, Product, Purchase, Rack, Request, RequestInventory, Style
 from help.models import Function, Menu, MenuItem, Role, RoleFunction, UserRole
 
 # Create your tests here.
@@ -112,7 +112,7 @@ class VarietyRemovalMigrationTests(TransactionTestCase):
 	def test_upgrade_preserves_products_inventory_and_roles(self):
 		executor = MigrationExecutor(connection)
 		previous = [("cellar", "0003_seed_wine_regions"), ("help", "0003_alter_menuitem_parent")]
-		target = [("cellar", "0008_location_capacity"), ("help", "0003_alter_menuitem_parent")]
+		target = [("cellar", "0009_rename_ui_brand"), ("help", "0003_alter_menuitem_parent")]
 		executor.migrate(previous)
 		try:
 			old_apps = executor.loader.project_state(previous).apps
@@ -131,7 +131,7 @@ class VarietyRemovalMigrationTests(TransactionTestCase):
 			full_rack = old_apps.get_model("cellar", "Rack").objects.create(name="Existing Full Rack", cellar=cellar)
 			location = old_apps.get_model("cellar", "Location").objects.create(rack=full_rack, row=1, column=1, inventory2=inventory)
 			item = old_apps.get_model("cellar", "RequestInventory").objects.create(request=pick_list, location=location, inventory=inventory)
-			menu = old_apps.get_model("help", "Menu").objects.create(name="Existing Menu")
+			menu = old_apps.get_model("help", "Menu").objects.create(name="Existing Menu", brand="OurCellar")
 			function = old_apps.get_model("help", "Function").objects.create(namespace="cellar", name="variety-list")
 			role = old_apps.get_model("help", "Role").objects.create(name="Existing Role", menu=menu, home=function)
 			old_apps.get_model("help", "RoleFunction").objects.create(role=role, function=function)
@@ -150,6 +150,8 @@ class VarietyRemovalMigrationTests(TransactionTestCase):
 			self.assertTrue(new_apps.get_model("cellar", "Inventory").objects.filter(pk=inventory.pk, request_id=pick_list.pk).exists())
 			self.assertTrue(new_apps.get_model("cellar", "Location").objects.filter(rack_id=empty_rack.pk, row=1, column=1, active=True).exists())
 			self.assertIsNone(new_apps.get_model("help", "Role").objects.get(pk=role.pk).home_id)
+			self.assertEqual(new_apps.get_model("help", "Role").objects.get(pk=role.pk).menu_id, menu.pk)
+			self.assertEqual(new_apps.get_model("help", "Menu").objects.get(pk=menu.pk).brand, "HA Cellar")
 			self.assertFalse(new_apps.get_model("help", "Function").objects.filter(pk=function.pk).exists())
 			self.assertNotIn("cellar_variety", connection.introspection.table_names())
 			self.assertNotIn("cellar_product_variety", connection.introspection.table_names())
@@ -158,6 +160,76 @@ class VarietyRemovalMigrationTests(TransactionTestCase):
 
 
 class DefaultCellarBootstrapTests(TestCase):
+	def test_main_navigation_hides_cellars_but_keeps_racks(self):
+		owner = User.objects.create_user(username="single-cellar-navigation-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		self.client.force_login(owner)
+		for path in ("/cellar/r", "/cellar/cellar/list/"):
+			with self.subTest(path=path):
+				response = self.client.get(path)
+				self.assertEqual(response.status_code, 200)
+				navigation = response.content.decode().split("</nav>", 1)[0]
+				self.assertNotIn(">Cellars</a>", navigation)
+				self.assertNotIn("/cellar/cellar/set/", navigation)
+				self.assertIn("Racks", navigation)
+		self.assertTrue(Cellar.objects.filter(pk=cellar.pk, name="My Cellar").exists())
+		self.assertTrue(Rack.objects.filter(cellar=cellar, name="Default Rack").exists())
+
+	def test_cellar_links_are_hidden_in_saved_dropdowns(self):
+		owner = User.objects.create_user(username="nested-cellar-navigation-user")
+		create_default_cellar_and_rack(owner)
+		menu = Menu.objects.get(name="OurCellar")
+		parent = MenuItem.objects.create(menu=menu, name="Manage", order=50)
+		MenuItem.objects.create(menu=menu, parent=parent, function=Function.objects.get(namespace="cellar", name="cellar-list"), name="Cellar Settings", order=1)
+		MenuItem.objects.create(menu=menu, parent=parent, function=Function.objects.get(namespace="cellar", name="rack-list"), name="Rack Settings", order=2)
+		self.client.force_login(owner)
+		response = self.client.get("/cellar/r")
+		self.assertContains(response, "Rack Settings")
+		self.assertNotContains(response, "Cellar Settings")
+		self.assertTrue(MenuItem.objects.filter(parent=parent, name="Cellar Settings").exists())
+
+	def test_setup_page_offers_rack_creation_without_cellar_controls(self):
+		owner = User.objects.create_user(username="single-cellar-setup-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		Rack.objects.filter(cellar=cellar).delete()
+		self.client.force_login(owner)
+		response = self.client.get("/cellar/r")
+		self.assertEqual(response.status_code, 200)
+		self.assertContains(response, 'href="/cellar/rack/add/">Create rack</a>')
+		self.assertNotContains(response, "Create a cellar")
+		self.assertTrue(Cellar.objects.filter(pk=cellar.pk).exists())
+
+	def test_ha_cellar_brand_in_app_and_admin(self):
+		owner = User.objects.create_superuser(username="brand-admin-user", password="test-password")
+		create_default_cellar_and_rack(owner)
+		self.client.force_login(owner)
+		self.assertContains(self.client.get("/cellar/r"), 'class="navbar-brand" href="/cellar/r">HA Cellar</a>')
+		admin_role = Role.objects.get(name="Admin", namespace="cellar")
+		self.client.get(f"/help/role/{admin_role.pk}/")
+		admin_page = self.client.get("/admin/")
+		self.assertContains(admin_page, "HA Cellar Admin")
+		self.assertContains(admin_page, "HA Cellar Administration")
+
+	def test_brand_migration_preserves_custom_menu_names(self):
+		owner = User.objects.create_user(username="brand-upgrade-user")
+		create_default_cellar_and_rack(owner)
+		menu = Menu.objects.get(name="OurCellar")
+		menu.brand = "OurCellar"
+		menu.save(update_fields=["brand"])
+		custom_menu = Menu.objects.create(name="Custom Menu", brand="Custom Brand", brand_target="cellar:home")
+		role = Role.objects.get(name="Full Access", namespace="cellar")
+		migration = import_module("cellar.migrations.0009_rename_ui_brand")
+		migration.rename_ui_brand(apps, SimpleNamespace(connection=connection))
+		migration.rename_ui_brand(apps, SimpleNamespace(connection=connection))
+		menu.refresh_from_db()
+		custom_menu.refresh_from_db()
+		role.refresh_from_db()
+		self.assertEqual(menu.brand, "HA Cellar")
+		self.assertEqual(custom_menu.brand, "Custom Brand")
+		self.assertEqual(role.menu_id, menu.pk)
+
 	def test_cell_capacity_limits_positions_and_preserves_second_bottle(self):
 		owner = User.objects.create_user(username="capacity-model-user")
 		create_default_cellar_and_rack(owner)
@@ -270,6 +342,26 @@ class DefaultCellarBootstrapTests(TestCase):
 				self.assertEqual(response.status_code, 200)
 				self.assertContains(response, "single-capacity")
 				self.assertNotContains(response, f'id="slot-{location.pk}-2"')
+
+	def test_rack_views_share_cell_pair_outline(self):
+		owner = User.objects.create_user(username="rack-outline-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
+		style = Style.objects.create(name="Outline Style", cellar=cellar)
+		product = Product.objects.create(cellar=cellar, name="Outline Wine", style=style)
+		bottle = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.INSTOCK)
+		location = Location.objects.get(rack=rack, row=1, column=1)
+		location.inventory = bottle
+		location.save(update_fields=["inventory"])
+		self.client.force_login(owner)
+		for path in ("/cellar/r", f"/cellar/rack/productview/{product.pk}/?mode=allocate",
+			f"/cellar/rack/productview/{product.pk}/?mode=unrack", "/cellar/request/pick/"):
+			with self.subTest(path=path):
+				response = self.client.get(path)
+				self.assertEqual(response.status_code, 200)
+				self.assertContains(response, 'class="cell-pair')
+				self.assertContains(response, 'box-shadow: 0 0 0 1px #495057;')
 
 	def test_admin_mode_is_staff_only_and_restricts_extracts(self):
 		staff = User.objects.create_superuser(username="admin-mode-user", password="test-password")
@@ -509,13 +601,28 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertContains(response, f'id="slot-{location.pk}-2"')
 		self.assertContains(response, 'class="rack-slot active pick-highlight"')
 
+	def test_new_rack_uses_default_cellar_without_selector(self):
+		owner = User.objects.create_user(username="default-cellar-rack-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		self.client.force_login(owner)
+		page = self.client.get("/cellar/rack/add/")
+		self.assertEqual(page.status_code, 200)
+		self.assertTrue(page.context["form"].fields["cellar"].widget.is_hidden)
+		self.assertNotContains(page, "Standalone rack (no cellar)")
+		response = self.client.post("/cellar/rack/add/", {"name": "New Default Rack", "description": ""})
+		self.assertEqual(response.status_code, 302)
+		rack = Rack.objects.get(name="New Default Rack")
+		self.assertEqual(rack.cellar_id, cellar.pk)
+		self.assertTrue(Location.objects.filter(rack=rack, row=1, column=1).exists())
+
 	def test_creates_standalone_rack_without_cellar(self):
 		owner = User.objects.create_user(username="standalone-rack-user")
 		ensure_cellar_roles(owner)
 		self.client.force_login(owner)
 		form_response = self.client.get("/cellar/rack/add/")
 		self.assertEqual(form_response.status_code, 200)
-		self.assertContains(form_response, "Standalone rack (no cellar)")
+		self.assertTrue(form_response.context["form"].fields["cellar"].widget.is_hidden)
 
 		response = self.client.post(
 			"/cellar/rack/add/",
@@ -609,11 +716,10 @@ class DefaultCellarBootstrapTests(TestCase):
 		)
 		self.assertEqual(response.context["rack"].name, "Default Rack")
 		self.assertNotContains(response, 'href="/admin/"')
-		for label in ("Cellars", "Racks", "Products", "Purchases", "Pick lists", "Inventory"):
+		for label in ("Racks", "Products", "Purchases", "Pick lists", "Inventory"):
 			self.assertContains(response, label)
 		self.assertContains(response, 'href="/cellar/product/list/"')
 		for visible_url in (
-			'/cellar/cellar/list/',
 			'/cellar/rack/list/',
 			'/cellar/product/list/',
 			'/cellar/purchase/list/',
@@ -741,6 +847,21 @@ class DefaultCellarBootstrapTests(TestCase):
 			[row.record.name for row in rack_response.context["table"].rows],
 			["Alpha Rack", "Default Rack", "Zeta Rack"],
 		)
+
+	def test_purchase_list_links_single_and_multi_digit_ids(self):
+		owner = User.objects.create_user(username="purchase-link-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		style = Style.objects.create(name="Purchase Link Style", cellar=cellar)
+		product = Product.objects.create(cellar=cellar, name="Purchase Link Wine", style=style)
+		for purchase_id in (7, 123):
+			Purchase.objects.create(pk=purchase_id, cellar=cellar, product=product, purchase_price="10.00", volume=0)
+		self.client.force_login(owner)
+		response = self.client.get("/cellar/purchase/list/")
+		self.assertEqual(response.status_code, 200)
+		for purchase_id in (7, 123):
+			self.assertContains(response, f'href="/cellar/purchase/{purchase_id}/"')
+			self.assertEqual(self.client.get(f"/cellar/purchase/{purchase_id}/").status_code, 200)
 
 	def test_product_table_sorts_by_name(self):
 		owner = User.objects.create_user(username="sort-products-user")

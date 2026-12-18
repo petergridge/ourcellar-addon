@@ -1,27 +1,3 @@
-<div class="nav-item btn-group">
-
-    <div class="nav-item btn-group">
-        <a class="nav-link" href="cellar/cellaruser/list/" role="button" aria-expanded="false">Cellars</a>
-        <button type="button" class="btn dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" aria-expanded="false">
-        <span class="visually-hidden">Toggle Dropdown</span>
-        </button>
-        <ul class="dropdown-menu">
-            {% for i in request.session.cellars %}
-            {% if i.pk == request.session.cellar %}
-                <li><a class="dropdown-item active" href="cellar/cellar/set/{{i.pk}}">{{i.name}}</a></li>
-            {% else %}
-                <li><a class="dropdown-item" href="cellar/cellar/set/{{i.pk}}">{{i.name}}</a></li>
-            {% endif %}
-            {% endfor %}
-        </ul>    
-    <div nav-item>
-        <li class="nav-item">
-            <a class="nav-link" href="cellar/cellar/list/">Cellars</a>
-        </li>    
-
-    </div>
-</div>
- 
 <li class="nav-item">
     <a class="nav-link" href="cellar/rack/list/">Racks</a>
 </li>

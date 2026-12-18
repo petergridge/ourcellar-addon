@@ -75,7 +75,7 @@ ADMIN_FUNCTIONS = tuple(dict.fromkeys((*FULL_ACCESS_FUNCTIONS, *ADMIN_EXTRACT_FU
 def ensure_cellar_roles(user):
     menu, _ = Menu.objects.get_or_create(
         name="OurCellar",
-        defaults={"brand": "OurCellar", "brand_target": "cellar:home"},
+        defaults={"brand": "HA Cellar", "brand_target": "cellar:home"},
     )
     legacy_full_role = Role.objects.filter(
         name="Cellar Admin",
