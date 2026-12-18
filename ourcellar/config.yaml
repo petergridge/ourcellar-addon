@@ -1,5 +1,5 @@
 name: "OurCellar"
-version: "1.0.57"
+version: "1.0.58"
 slug: "ourcellar"
 description: "Wine cellar inventory and rack management"
 homeassistant: "2026.12.0"

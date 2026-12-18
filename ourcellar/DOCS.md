@@ -25,3 +25,5 @@ unrack a bottle in position 2 before reducing a cell to one-bottle capacity.
 
 The sidebar uses Home Assistant ingress. Port 8000 is also available on the
 local network; do not expose it directly to the internet.
+For local access, include the hostname or IP address used by your browser in
+`allowed_hosts`. Nabu Casa ingress is also supported.

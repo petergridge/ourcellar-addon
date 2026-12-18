@@ -9,7 +9,9 @@ class IngressPrefixMiddleware:
             ingress_path = prefix.rstrip('/')
             environ['SCRIPT_NAME'] = ingress_path
             if environ.get('HTTP_ORIGIN') == 'null' and environ.get('HTTP_HOST'):
-                environ['HTTP_ORIGIN'] = f"https://{environ['HTTP_HOST']}"
+                scheme = environ.get('wsgi.url_scheme')
+                if scheme in ('http', 'https'):
+                    environ['HTTP_ORIGIN'] = f"{scheme}://{environ['HTTP_HOST']}"
 
         response = {}
         chunks = []

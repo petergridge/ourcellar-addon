@@ -67,6 +67,47 @@ class IngressSortLinkTests(SimpleTestCase):
 		self.assertIn(b'href="/cellar/product/list/?sort=name"', body)
 
 
+@override_settings(ALLOWED_HOSTS=['homeassistant.local', '.ui.nabu.casa'], CSRF_TRUSTED_ORIGINS=['https://*.ui.nabu.casa'])
+class IngressCsrfTests(TestCase):
+	def setUp(self):
+		self.user = User.objects.create_user(username="ingress-csrf-user", password="test-password")
+
+	def _login_through_ingress(self, host, origin, scheme="http", remote_addr="172.30.32.2", include_token=True):
+		client = Client(enforce_csrf_checks=True)
+		client.get("/accounts/login/", HTTP_HOST=host, secure=(scheme == "https"))
+		token = client.cookies["csrftoken"].value
+		result = {}
+		def application(environ, start_response):
+			data = {"username": self.user.username, "password": "test-password"}
+			if include_token:
+				data["csrfmiddlewaretoken"] = token
+			response = client.post("/accounts/login/", data,
+				HTTP_HOST=host, HTTP_ORIGIN=environ["HTTP_ORIGIN"], secure=(scheme == "https"))
+			result["status"] = response.status_code
+			start_response("200 OK", [("Content-Type", "text/plain")])
+			return [b""]
+		environ = {
+			"REMOTE_ADDR": remote_addr, "HTTP_X_FORWARDED_PREFIX": "/api/hassio_ingress/token",
+			"HTTP_HOST": host, "HTTP_ORIGIN": origin, "wsgi.url_scheme": scheme,
+		}
+		list(IngressPrefixMiddleware(application)(environ, lambda status, headers, exc_info=None: None))
+		return result["status"]
+
+	def test_local_http_ingress_login(self):
+		self.assertEqual(self._login_through_ingress("homeassistant.local:8123", "null"), 302)
+		self.assertEqual(self._login_through_ingress("homeassistant.local:8123", "http://homeassistant.local:8123"), 302)
+
+	def test_remote_https_ingress_login(self):
+		self.assertEqual(self._login_through_ingress("example.ui.nabu.casa", "https://example.ui.nabu.casa", "http"), 302)
+		self.assertEqual(self._login_through_ingress("example.ui.nabu.casa", "null", "https"), 302)
+		self.assertEqual(self._login_through_ingress("example.ui.nabu.casa", "null", "http"), 302)
+
+	def test_untrusted_origins_are_rejected(self):
+		self.assertEqual(self._login_through_ingress("homeassistant.local:8123", "https://evil.example"), 403)
+		self.assertEqual(self._login_through_ingress("homeassistant.local:8123", "null", remote_addr="192.0.2.1"), 403)
+		self.assertEqual(self._login_through_ingress("homeassistant.local:8123", "null", include_token=False), 403)
+
+
 class VarietyRemovalMigrationTests(TransactionTestCase):
 	def test_upgrade_preserves_products_inventory_and_roles(self):
 		executor = MigrationExecutor(connection)
