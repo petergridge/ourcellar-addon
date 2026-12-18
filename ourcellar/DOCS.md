@@ -16,5 +16,8 @@ generated secret key, and uploaded files in persistent `/data` storage. Back up
 the add-on before upgrading. Existing local add-on data is not automatically
 transferred when installing from a repository.
 
+Starter wine styles are added at setup and on upgrade. Existing styles with the
+same names are kept unchanged.
+
 The sidebar uses Home Assistant ingress. Port 8000 is also available on the
 local network; do not expose it directly to the internet.

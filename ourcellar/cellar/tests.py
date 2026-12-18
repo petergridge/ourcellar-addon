@@ -71,11 +71,14 @@ class VarietyRemovalMigrationTests(TransactionTestCase):
 	def test_upgrade_preserves_products_inventory_and_roles(self):
 		executor = MigrationExecutor(connection)
 		previous = [("cellar", "0003_seed_wine_regions"), ("help", "0003_alter_menuitem_parent")]
-		target = [("cellar", "0006_request_pick_list"), ("help", "0003_alter_menuitem_parent")]
+		target = [("cellar", "0007_seed_default_styles"), ("help", "0003_alter_menuitem_parent")]
 		executor.migrate(previous)
 		try:
 			old_apps = executor.loader.project_state(previous).apps
 			cellar = old_apps.get_model("cellar", "Cellar").objects.create(name="Existing Cellar")
+			old_styles = old_apps.get_model("cellar", "Style").objects
+			old_styles.filter(name__iexact="Pinot Noir").delete()
+			custom_style = old_styles.create(name="pinot noir", description="Custom", colour="#123456", active=False, cellar=cellar)
 			empty_rack = old_apps.get_model("cellar", "Rack").objects.create(name="Existing Empty Rack", cellar=cellar)
 			style = old_apps.get_model("cellar", "Style").objects.create(name="Existing Style")
 			product = old_apps.get_model("cellar", "Product").objects.create(cellar=cellar, style=style, name="Existing Wine")
@@ -97,6 +100,8 @@ class VarietyRemovalMigrationTests(TransactionTestCase):
 			new_apps = executor.loader.project_state(target).apps
 			self.assertTrue(new_apps.get_model("cellar", "Product").objects.filter(pk=product.pk, name="Existing Wine").exists())
 			self.assertTrue(new_apps.get_model("cellar", "Inventory").objects.filter(pk=inventory.pk, product_id=product.pk).exists())
+			self.assertTrue(new_apps.get_model("cellar", "Style").objects.filter(pk=custom_style.pk, name="pinot noir", description="Custom", colour="#123456", active=False, cellar_id=cellar.pk).exists())
+			self.assertEqual(new_apps.get_model("cellar", "Style").objects.filter(name__iexact="Pinot Noir").count(), 1)
 			self.assertTrue(new_apps.get_model("cellar", "RequestInventory").objects.filter(pk=item.pk, request_id=pick_list.pk, location_id=location.pk, inventory_id=inventory.pk).exists())
 			new_apps.get_model("auth", "User").objects.get(pk=requester.pk).delete()
 			self.assertTrue(new_apps.get_model("cellar", "Request").objects.filter(pk=pick_list.pk).exists())
@@ -485,17 +490,44 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertFalse(Function.objects.filter(namespace="cellar", name="cellar:product-list").exists())
 		self.assertTrue(MenuItem.objects.filter(function__name="product-list").exists())
 
+	def test_default_styles_are_seeded_and_available_in_product_form(self):
+		self.assertEqual(Style.objects.filter(cellar__isnull=True).count(), 45)
+		self.assertTrue(Style.objects.filter(name="Pinot Noir", description="Red", colour="#C62828", active=True, cellar__isnull=True).exists())
+		self.assertTrue(Style.objects.filter(name="Champagne", description="Sparkling", colour="#F7E7CE", active=True, cellar__isnull=True).exists())
+		owner = User.objects.create_user(username="seeded-style-user")
+		create_default_cellar_and_rack(owner)
+		self.client.force_login(owner)
+		response = self.client.get("/cellar/product/add/")
+		self.assertEqual(response.status_code, 200)
+		self.assertTrue(response.context["form"].fields["style"].queryset.filter(name="Pinot Noir").exists())
+
+	def test_seeding_styles_preserves_existing_custom_records(self):
+		owner = User.objects.create_user(username="existing-style-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		Style.objects.filter(name="Pinot Noir").delete()
+		existing = Style.objects.create(name="pinot noir", description="Custom", colour="#123456", active=False, cellar=cellar)
+		migration = import_module("cellar.migrations.0007_seed_default_styles")
+		count = Style.objects.count()
+		migration.seed_default_styles(apps, SimpleNamespace(connection=connection))
+		migration.seed_default_styles(apps, SimpleNamespace(connection=connection))
+		existing.refresh_from_db()
+		self.assertEqual((existing.description, existing.colour, existing.active, existing.cellar_id), ("Custom", "#123456", False, cellar.pk))
+		self.assertEqual(Style.objects.filter(name__iexact="Pinot Noir").count(), 1)
+		self.assertEqual(Style.objects.count(), count)
+
 	def test_style_list_links_multi_digit_primary_keys(self):
 		owner = User.objects.create_user(username="style-list-user")
 		create_default_cellar_and_rack(owner)
 		cellar = Cellar.objects.get(owner=owner)
 		self.client.force_login(owner)
-		Style.objects.create(pk=10, name="Test Style", cellar=cellar)
+		style = Style.objects.create(name="Test Style", cellar=cellar)
 
 		response = self.client.get("/cellar/style/list/")
 
 		self.assertEqual(response.status_code, 200)
-		self.assertContains(response, 'href="/cellar/style/10/"')
+		self.assertGreaterEqual(style.pk, 10)
+		self.assertContains(response, f'href="/cellar/style/{style.pk}/"')
 
 	def test_style_table_sorts_by_name_query_parameter(self):
 		owner = User.objects.create_user(username="style-sort-user")
@@ -509,7 +541,8 @@ class DefaultCellarBootstrapTests(TestCase):
 
 		self.assertEqual(response.status_code, 200)
 		sorted_names = [row.record.name for row in response.context["table"].rows]
-		self.assertEqual(sorted_names, ["Alpha Style", "Zeta Style"])
+		self.assertEqual(sorted_names, list(Style.objects.order_by("name").values_list("name", flat=True)))
+		self.assertLess(sorted_names.index("Alpha Style"), sorted_names.index("Zeta Style"))
 
 	def test_style_list_shows_all_styles_without_pagination(self):
 		owner = User.objects.create_user(username="style-unpaginated-user")
@@ -522,11 +555,14 @@ class DefaultCellarBootstrapTests(TestCase):
 		response = self.client.get("/cellar/style/list/?sort=-name&page=2")
 
 		self.assertEqual(response.status_code, 200)
-		self.assertEqual(len(response.context["table"].rows), 30)
+		self.assertEqual(len(response.context["table"].rows), Style.objects.count())
 		self.assertContains(response, "Style 00")
 		self.assertContains(response, "Style 29")
 		self.assertFalse(hasattr(response.context["table"], "page"))
-		self.assertEqual(response.context["table"].rows[0].record.name, "Style 29")
+		self.assertEqual(
+			[row.record.name for row in response.context["table"].rows],
+			list(Style.objects.order_by("-name").values_list("name", flat=True)),
+		)
 
 	def test_cellar_and_rack_tables_sort_by_name(self):
 		owner = User.objects.create_user(username="sort-list-user")
@@ -716,7 +752,7 @@ class DefaultCellarBootstrapTests(TestCase):
 			cellar=cellar,
 			name="Everyday Bottle",
 			year=2020,
-			style=Style.objects.create(name="Merlot", cellar=cellar),
+			style=Style.objects.get(name="Merlot"),
 		)
 		self.client.force_login(owner)
 
@@ -732,7 +768,7 @@ class DefaultCellarBootstrapTests(TestCase):
 		cellar = Cellar.objects.get(owner=owner)
 		rack = Rack.objects.get(cellar=cellar)
 		cabernet = Style.objects.create(name="Cabernet", cellar=cellar)
-		merlot = Style.objects.create(name="Merlot", cellar=cellar)
+		merlot = Style.objects.get(name="Merlot")
 		matching_product = Product.objects.create(cellar=cellar, name="Reserve Label", year=2018, style=cabernet)
 		other_product = Product.objects.create(cellar=cellar, name="Everyday Bottle", year=2020, style=merlot)
 		matching_inventory = Inventory.objects.create(cellar=cellar, product=matching_product, status=Inventory.INSTOCK)
