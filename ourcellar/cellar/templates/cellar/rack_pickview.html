@@ -98,7 +98,7 @@
             {% endif %}
             {% if cell.active %}
                 <td>
-                    <div class="cell-pair{% if cell.inventory or cell.inventory2 %} inventory-cell{% endif %}">
+                    <div class="cell-pair{% if cell.inventory or cell.inventory2 %} inventory-cell{% endif %}{% if cell.capacity == 1 %} single-capacity{% endif %}">
                         {% for slot_inventory in cell.inventories %}
                             {% if slot_inventory and request_pk and slot_inventory.request_id|slugify == request_pk|slugify and slot_inventory.status == 'R' %}
                                 <button type="button" class="rack-slot active pick-highlight"

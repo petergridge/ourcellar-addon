@@ -90,7 +90,7 @@
 
                     {% if cell.inventory or cell.inventory2 %}
                         <td data-bs-toggle="tooltip" data-bs-placement="top" title="{% if cell.inventory %}{{ cell.inventory.product }}{% else %}{{ cell.inventory2.product }}{% endif %}">
-                            <div class="cell-pair inventory-cell{% if search_query %}{% if cell.pk in matching_cell_ids %} search-match{% else %} search-dim{% endif %}{% endif %}"
+                            <div class="cell-pair inventory-cell{% if cell.capacity == 1 %} single-capacity{% endif %}{% if search_query %}{% if cell.pk in matching_cell_ids %} search-match{% else %} search-dim{% endif %}{% endif %}"
                                 id="{{ cell.id }}"
                                 data-bs-toggle="modal"
                                 data-bs-target="#infoModal"

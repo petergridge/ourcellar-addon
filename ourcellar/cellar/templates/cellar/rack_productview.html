@@ -76,7 +76,7 @@
             {% endif %}
             {% if cell.active %}
                 <td>
-                    <div class="cell-pair">
+                    <div class="cell-pair{% if cell.capacity == 1 %} single-capacity{% endif %}">
                         {% for slot_inventory in cell.inventories %}
                             {% if request.GET.mode == 'unrack' and slot_inventory and slot_inventory.product_id == product.pk and slot_inventory.status == 'I' %}
                                 <button type="button" class="rack-slot active"
@@ -157,8 +157,13 @@
             body: JSON.stringify({payload: {'product_pk':product_pk, 'slot':slot, 'action': '{% if request.GET.mode == "unrack" %}unrack{% else %}allocate{% endif %}'}})
             })
 
-        const data = await response.json()
         const message = document.getElementById('rack-message');
+        if (!response.ok) {
+            message.textContent = 'This position is no longer available. Refresh the rack and try again.';
+            message.classList.remove('d-none');
+            return;
+        }
+        const data = await response.json()
         if (data['status'] == 'OK'){
             message.classList.add('d-none');
             const slotElement = document.getElementById(`slot-${cell}-${slot}`);

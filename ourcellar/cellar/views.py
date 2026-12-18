@@ -3,8 +3,10 @@
 import django_tables2
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
+from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin,UserPassesTestMixin
 from django.contrib.auth.models import User, Group
+from django.db import transaction
 from django.db.models import Count, Q, Max, F, Sum
 from django.http import Http404, HttpResponse,HttpResponseRedirect,HttpResponseBadRequest, JsonResponse
 from django.shortcuts import render, get_object_or_404, redirect
@@ -443,7 +445,8 @@ class RackConfigure(LoginRequiredMixin,UserPassesTestMixin,TemplateView):
         badgeunracked = models.Inventory.objects.values('product').filter(status = 'U').distinct().count()
         context = {'cells':cells,'rack_pk':rack_pk,'rows':rows, 'columnsrange':range(columns),'badgereserved':badgereserved,'badgeunracked':badgeunracked,
                'can_remove_row': qs.exclude(row=rows).exists(),
-               'can_remove_column': qs.exclude(column=columns).exists()}
+                   'can_remove_column': qs.exclude(column=columns).exists(),
+                   'new_capacity': 1 if self.request.POST.get('new_capacity') == '1' else 2}
         return context
 
     def post(self, request, *args, **kwargs):
@@ -460,6 +463,23 @@ class RackConfigure(LoginRequiredMixin,UserPassesTestMixin,TemplateView):
         pk = request.POST.get('cellid')
         rack = get_object_or_404(models.Rack, pk=rack_pk)       
 
+        if action in ('ar', 'ac'):
+            capacity = request.POST.get('new_capacity', '2')
+            if capacity not in ('1', '2'):
+                return HttpResponseBadRequest('Invalid cell capacity')
+            capacity = int(capacity)
+
+        if action == 'update_cell':
+            capacity = request.POST.get('cell_capacity')
+            if capacity not in ('1', '2'):
+                return HttpResponseBadRequest('Invalid cell capacity')
+            loc = get_object_or_404(qs, pk=pk)
+            eligible = qs.filter(pk=loc.pk)
+            if capacity == '1':
+                eligible = eligible.filter(inventory2__isnull=True)
+            if not eligible.update(capacity=int(capacity), active=request.POST.get('cell_active') == 'on'):
+                messages.error(request, 'Cannot set one-bottle capacity while position 2 is occupied. Unrack or pick that bottle first.')
+
         if action == 'toggle':
             loc = get_object_or_404(models.Location, pk=pk)
             loc.active = not loc.active
@@ -467,12 +487,12 @@ class RackConfigure(LoginRequiredMixin,UserPassesTestMixin,TemplateView):
         
         if action == 'ar':
             for x in range (1,columns+1):
-                l = models.Location(active=True,row=rows+1,column=x,rack=rack)
+                l = models.Location(active=True,row=rows+1,column=x,rack=rack,capacity=capacity)
                 l.save()
         
         if action == 'ac':
             for x in range (1,rows+1):
-                l = models.Location(active=True,row=x,column=columns+1,rack=rack)
+                l = models.Location(active=True,row=x,column=columns+1,rack=rack,capacity=capacity)
                 l.save()
 
         if action == 'dr' and qs.exclude(row=rows).exists():
@@ -1671,6 +1691,7 @@ def AJAXTogglePick(request, pk):
     return JsonResponse({'status': 'OK', 'badgereserved': reserved_count})
 
 @login_required(login_url='/')
+@transaction.atomic
 def AJAXToggleRack(request, pk):
     is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
     if request.method != 'POST' or not is_ajax:
@@ -1691,7 +1712,9 @@ def AJAXToggleRack(request, pk):
     p_year = product.year
     p_color = product.style.colour
 
-    loc = get_object_or_404(models.Location, pk=pk)
+    loc = get_object_or_404(models.Location.objects.select_for_update(), pk=pk)
+    if slot > loc.capacity:
+        return HttpResponseBadRequest('Slot exceeds cell capacity')
     cellar = loc.rack.cellar or product.cellar
     inventory_field = 'inventory' if slot == 1 else 'inventory2'
     current_inventory = getattr(loc, inventory_field)

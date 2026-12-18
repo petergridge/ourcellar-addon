@@ -205,12 +205,19 @@ class Location(models.Model):
     row       = models.IntegerField()
     column    = models.IntegerField()
     active    = models.BooleanField(default=True)
+    capacity  = models.PositiveSmallIntegerField(default=2, choices=((1, 'One bottle'), (2, 'Two bottles')))
     inventory = models.ForeignKey(Inventory, blank=True, null=True, on_delete=models.SET_NULL, related_name='location_inventory')
     inventory2 = models.ForeignKey(Inventory, blank=True, null=True, on_delete=models.SET_NULL, related_name='location_inventory2')
 
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(capacity__in=(1, 2)), name='location_valid_capacity'),
+            models.CheckConstraint(condition=models.Q(capacity=2) | models.Q(inventory2__isnull=True), name='location_second_slot_within_capacity'),
+        ]
+
     @property
     def inventories(self):
-        return (self.inventory, self.inventory2)
+        return (self.inventory, self.inventory2)[:self.capacity]
 
 
 class RequestInventory(models.Model):

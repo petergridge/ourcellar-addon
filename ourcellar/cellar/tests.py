@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from django.apps import apps
 from django.contrib.staticfiles import finders
 from django.core.management import call_command
-from django.db import connection
+from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, SimpleTestCase, TestCase, TransactionTestCase, override_settings
@@ -71,7 +71,7 @@ class VarietyRemovalMigrationTests(TransactionTestCase):
 	def test_upgrade_preserves_products_inventory_and_roles(self):
 		executor = MigrationExecutor(connection)
 		previous = [("cellar", "0003_seed_wine_regions"), ("help", "0003_alter_menuitem_parent")]
-		target = [("cellar", "0007_seed_default_styles"), ("help", "0003_alter_menuitem_parent")]
+		target = [("cellar", "0008_location_capacity"), ("help", "0003_alter_menuitem_parent")]
 		executor.migrate(previous)
 		try:
 			old_apps = executor.loader.project_state(previous).apps
@@ -103,6 +103,7 @@ class VarietyRemovalMigrationTests(TransactionTestCase):
 			self.assertTrue(new_apps.get_model("cellar", "Style").objects.filter(pk=custom_style.pk, name="pinot noir", description="Custom", colour="#123456", active=False, cellar_id=cellar.pk).exists())
 			self.assertEqual(new_apps.get_model("cellar", "Style").objects.filter(name__iexact="Pinot Noir").count(), 1)
 			self.assertTrue(new_apps.get_model("cellar", "RequestInventory").objects.filter(pk=item.pk, request_id=pick_list.pk, location_id=location.pk, inventory_id=inventory.pk).exists())
+			self.assertTrue(new_apps.get_model("cellar", "Location").objects.filter(pk=location.pk, capacity=2, inventory2_id=inventory.pk).exists())
 			new_apps.get_model("auth", "User").objects.get(pk=requester.pk).delete()
 			self.assertTrue(new_apps.get_model("cellar", "Request").objects.filter(pk=pick_list.pk).exists())
 			self.assertTrue(new_apps.get_model("cellar", "Inventory").objects.filter(pk=inventory.pk, request_id=pick_list.pk).exists())
@@ -116,6 +117,119 @@ class VarietyRemovalMigrationTests(TransactionTestCase):
 
 
 class DefaultCellarBootstrapTests(TestCase):
+	def test_cell_capacity_limits_positions_and_preserves_second_bottle(self):
+		owner = User.objects.create_user(username="capacity-model-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
+		location = Location.objects.get(rack=rack, row=1, column=1)
+		self.assertEqual(location.capacity, 2)
+		self.assertEqual(len(location.inventories), 2)
+		style = Style.objects.create(name="Capacity Model Style", cellar=cellar)
+		product = Product.objects.create(cellar=cellar, name="Capacity Model Wine", style=style)
+		bottle = Inventory.objects.create(cellar=cellar, product=product)
+		location.inventory2 = bottle
+		location.save(update_fields=["inventory2"])
+		with self.assertRaises(IntegrityError), transaction.atomic():
+			Location.objects.filter(pk=location.pk).update(capacity=1)
+		location.refresh_from_db()
+		self.assertEqual(location.capacity, 2)
+		self.assertEqual(location.inventory2_id, bottle.pk)
+		location.inventory2 = None
+		location.capacity = 1
+		location.save(update_fields=["inventory2", "capacity"])
+		self.assertEqual(len(location.inventories), 1)
+
+	def test_configure_capacities_for_new_and_existing_cells(self):
+		owner = User.objects.create_user(username="rack-capacity-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
+		self.client.force_login(owner)
+		url = f"/cellar/rack/configure/{rack.pk}/"
+		page = self.client.get(url)
+		self.assertContains(page, 'aria-label="New cell capacity"')
+		self.assertContains(page, 'data-bs-target="#cellSettingsModal"')
+		self.assertContains(page, 'aria-label="Cell capacity"')
+		response = self.client.post(url, {"action": "ar", "new_capacity": "1"})
+		self.assertEqual(response.status_code, 200)
+		self.assertContains(response, 'id="new-capacity-1" value="1" checked')
+		self.assertEqual(Location.objects.get(rack=rack, row=2, column=1).capacity, 1)
+		self.assertEqual(self.client.post(url, {"action": "ac", "new_capacity": "2"}).status_code, 200)
+		self.assertEqual(set(Location.objects.filter(rack=rack, column=2).values_list("capacity", flat=True)), {2})
+		location = Location.objects.get(rack=rack, row=1, column=2)
+		response = self.client.post(url, {"action": "update_cell", "cellid": location.pk, "cell_capacity": "1", "cell_active": "on"})
+		self.assertEqual(response.status_code, 200)
+		location.refresh_from_db()
+		self.assertEqual(location.capacity, 1)
+		self.assertTrue(location.active)
+		self.assertEqual(self.client.post(url, {"action": "update_cell", "cellid": location.pk, "cell_capacity": "2", "cell_active": "on"}).status_code, 200)
+		location.refresh_from_db()
+		self.assertEqual(location.capacity, 2)
+		self.assertEqual(self.client.post(url, {"action": "update_cell", "cellid": location.pk, "cell_capacity": "1"}).status_code, 200)
+		location.refresh_from_db()
+		self.assertEqual(location.capacity, 1)
+		self.assertFalse(location.active)
+		self.assertEqual(self.client.post(url, {"action": "update_cell", "cellid": location.pk, "cell_capacity": "2", "cell_active": "on"}).status_code, 200)
+		location.refresh_from_db()
+		self.assertEqual(location.capacity, 2)
+		self.assertTrue(location.active)
+		self.assertEqual(self.client.post(url, {"action": "ar", "new_capacity": "3"}).status_code, 400)
+		self.assertEqual(self.client.post(url, {"action": "update_cell", "cellid": location.pk, "cell_capacity": "0"}).status_code, 400)
+		other_rack = Rack.objects.create(cellar=cellar, name="Other Capacity Rack")
+		other_cell = Location.objects.get(rack=other_rack, row=1, column=1)
+		self.assertEqual(self.client.post(url, {"action": "update_cell", "cellid": other_cell.pk, "cell_capacity": "1"}).status_code, 404)
+		other_cell.refresh_from_db()
+		self.assertEqual(other_cell.capacity, 2)
+
+	def test_cannot_reduce_capacity_with_second_bottle_or_allocate_beyond_capacity(self):
+		owner = User.objects.create_user(username="occupied-capacity-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
+		location = Location.objects.get(rack=rack, row=1, column=1)
+		style = Style.objects.create(name="Occupied Capacity Style", cellar=cellar)
+		product = Product.objects.create(cellar=cellar, name="Occupied Capacity Wine", style=style)
+		bottle = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.RESERVED)
+		location.inventory2 = bottle
+		location.save(update_fields=["inventory2"])
+		self.client.force_login(owner)
+		url = f"/cellar/rack/configure/{rack.pk}/"
+		response = self.client.post(url, {"action": "update_cell", "cellid": location.pk, "cell_capacity": "1", "cell_active": "on"})
+		self.assertContains(response, "position 2 is occupied")
+		location.refresh_from_db()
+		self.assertEqual((location.capacity, location.inventory2_id), (2, bottle.pk))
+		location.inventory2 = None
+		location.capacity = 1
+		location.save(update_fields=["inventory2", "capacity"])
+		response = self.client.post(f"/cellar/rackproduct/{location.pk}/",
+			data=f'{{"payload": {{"product_pk": {product.pk}, "slot": 2, "action": "allocate"}}}}',
+			content_type="application/json", HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+		self.assertEqual(response.status_code, 400)
+		location.refresh_from_db()
+		self.assertIsNone(location.inventory2_id)
+
+	def test_single_capacity_renders_one_slot_across_rack_views(self):
+		owner = User.objects.create_user(username="single-slot-views-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
+		location = Location.objects.get(rack=rack, row=1, column=1)
+		location.capacity = 1
+		location.save(update_fields=["capacity"])
+		style = Style.objects.create(name="Single Slot Style", cellar=cellar)
+		product = Product.objects.create(cellar=cellar, name="Single Slot Wine", style=style)
+		bottle = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.INSTOCK)
+		location.inventory = bottle
+		location.save(update_fields=["inventory"])
+		self.client.force_login(owner)
+		for path in ("/cellar/r", f"/cellar/rack/productview/{product.pk}/", "/cellar/request/pick/"):
+			with self.subTest(path=path):
+				response = self.client.get(path)
+				self.assertEqual(response.status_code, 200)
+				self.assertContains(response, "single-capacity")
+				self.assertNotContains(response, f'id="slot-{location.pk}-2"')
+
 	def test_admin_mode_is_staff_only_and_restricts_extracts(self):
 		staff = User.objects.create_superuser(username="admin-mode-user", password="test-password")
 		create_default_cellar_and_rack(staff)

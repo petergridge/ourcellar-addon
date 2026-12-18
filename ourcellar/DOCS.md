@@ -19,5 +19,9 @@ transferred when installing from a repository.
 Starter wine styles are added at setup and on upgrade. Existing styles with the
 same names are kept unchanged.
 
+In Configure Rack, choose a one- or two-bottle capacity before adding a row or
+column. Select an existing cell to change its capacity or enabled state. Pick or
+unrack a bottle in position 2 before reducing a cell to one-bottle capacity.
+
 The sidebar uses Home Assistant ingress. Port 8000 is also available on the
 local network; do not expose it directly to the internet.
