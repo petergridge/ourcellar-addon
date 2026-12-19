@@ -14,6 +14,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import ListView,View,TemplateView
 from django.views.generic.edit import CreateView, DeleteView, UpdateView
+from django.views.decorators.http import require_POST
 from django.urls import reverse_lazy, reverse
 # from django.template import loader
 # from django.apps import AppConfig
@@ -29,6 +30,13 @@ import cellar.models as models
 import cellar.filters as filters
 import cellar.tables as tables
 import cellar.forms as forms
+from cellar.vision import (
+    MAX_IMAGE_BYTES,
+    SUPPORTED_IMAGE_TYPES,
+    VisionAPIError,
+    VisionConfigurationError,
+    extract_product_from_image,
+)
 
 app_name = 'cellar'
 
@@ -703,10 +711,113 @@ class ProductFilterExListView(LoginRequiredMixin,UserPassesTestMixin,ListView):
 
         return queryset
 
+def _matched_product_fields(extracted, cellar):
+    fields = {}
+    for field_name in ('name', 'vinyard', 'producer_url'):
+        value = extracted.get(field_name)
+        if isinstance(value, str) and value.strip():
+            fields[field_name] = value.strip()[:200]
+
+    year = extracted.get('year')
+    try:
+        year = int(year)
+    except (TypeError, ValueError):
+        year = None
+    if year is not None and 1900 <= year <= 2100:
+        fields['year'] = year
+
+    style_name = extracted.get('style')
+    if isinstance(style_name, str) and style_name.strip():
+        style_query = models.Style.objects.filter(active=True, name__iexact=style_name.strip())
+        style = style_query.filter(cellar=cellar).first() or style_query.filter(cellar__isnull=True).first()
+        if style is not None:
+            fields['style'] = style.pk
+
+    region_filter = Q(active=True)
+    for field_name in ('country', 'state', 'region'):
+        value = extracted.get(field_name)
+        if isinstance(value, str) and value.strip():
+            region_filter &= Q(**{f'{field_name}__iexact': value.strip()})
+    region_query = models.CountryStateRegion.objects.filter(region_filter)
+    region = region_query.filter(cellar=cellar).first() or region_query.filter(cellar__isnull=True).first()
+    if region is not None:
+        fields['csr'] = region.pk
+
+    raw_confidence = extracted.get('confidence')
+    if not isinstance(raw_confidence, dict):
+        raw_confidence = {}
+    confidence = {}
+    for key, value in raw_confidence.items():
+        if key not in {'name', 'year', 'vinyard', 'country', 'state', 'region', 'style', 'producer_url'}:
+            continue
+        try:
+            confidence[key] = max(0, min(1, float(value)))
+        except (TypeError, ValueError):
+            continue
+    return {
+        'fields': fields,
+        'suggestions': {
+            'style': extracted.get('style'),
+            'region': extracted.get('region'),
+            'country': extracted.get('country'),
+            'state': extracted.get('state'),
+        },
+        'confidence': confidence,
+        'raw_text': extracted.get('raw_text') if isinstance(extracted.get('raw_text'), str) else '',
+    }
+
+
+@login_required(login_url='/')
+@require_POST
+def ProductLabelAnalyzeView(request):
+    if not has_access2(app_name, 'product-add', request.user):
+        return JsonResponse({'status': 'ERROR', 'message': 'Access denied.'}, status=403)
+
+    label_image = request.FILES.get('label_image')
+    if label_image is None:
+        return JsonResponse({'status': 'ERROR', 'message': 'Choose a label image.'}, status=400)
+    if label_image.content_type not in SUPPORTED_IMAGE_TYPES:
+        return JsonResponse(
+            {'status': 'ERROR', 'message': 'Use a JPEG, PNG, or WebP image.'},
+            status=415,
+        )
+    if label_image.size > MAX_IMAGE_BYTES:
+        return JsonResponse(
+            {'status': 'ERROR', 'message': 'The image is too large. Use an image under 8 MB.'},
+            status=413,
+        )
+
+    image_bytes = label_image.read(MAX_IMAGE_BYTES + 1)
+    if len(image_bytes) > MAX_IMAGE_BYTES:
+        return JsonResponse(
+            {'status': 'ERROR', 'message': 'The image is too large. Use an image under 8 MB.'},
+            status=413,
+        )
+
+    cellar = get_object_or_404(models.Cellar, pk=request.session.get('cellar'))
+    try:
+        extracted = extract_product_from_image(image_bytes, label_image.content_type)
+    except VisionConfigurationError as exc:
+        return JsonResponse({'status': 'ERROR', 'message': str(exc)}, status=503)
+    except VisionAPIError as exc:
+        return JsonResponse({'status': 'ERROR', 'message': str(exc)}, status=502)
+
+    return JsonResponse({'status': 'OK', **_matched_product_fields(extracted, cellar)})
+
+
 class ProductCreateView(LoginRequiredMixin,UserPassesTestMixin,CreateView):
     login_url = '/'
     form_class= forms.Product_Form
     model = models.Product
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['vision_enabled'] = bool(
+            settings.VISION_API_KEY.strip()
+            and settings.VISION_API_URL.strip()
+            and settings.VISION_MODEL.strip()
+        )
+        return context
     
     def test_func(self):
         # return True

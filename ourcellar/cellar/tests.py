@@ -1,7 +1,9 @@
+import json
 from importlib import import_module
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 from django.apps import apps
 from django.contrib.staticfiles import finders
@@ -13,11 +15,43 @@ from django.test import Client, SimpleTestCase, TestCase, TransactionTestCase, o
 from django.contrib.auth.models import Group, User
 
 from cellar.bootstrap import create_default_cellar_and_rack, ensure_cellar_roles
+from cellar.vision import VisionConfigurationError, extract_product_from_image
 from cellar_project.ingress import IngressPrefixMiddleware
 from cellar.models import Cellar, CellarUser, CountryStateRegion, Inventory, Location, Product, Purchase, Rack, Request, RequestInventory, Style
 from help.models import Function, Menu, MenuItem, Role, RoleFunction, UserRole
 
 # Create your tests here.
+
+
+class VisionClientTests(SimpleTestCase):
+	@override_settings(
+		VISION_API_KEY="test-key",
+		VISION_API_URL="https://vision.example/v1/chat/completions",
+		VISION_MODEL="test-model",
+		VISION_TIMEOUT_SECONDS=15,
+	)
+	def test_extracts_structured_label_data_from_provider(self):
+		provider_response = MagicMock()
+		provider_response.__enter__.return_value.read.return_value = json.dumps({
+			"choices": [{
+				"message": {
+					"content": '{"name":"Label Wine","year":2020,"confidence":{"name":0.9}}',
+				},
+			}],
+		}).encode("utf-8")
+		with patch("cellar.vision.request.urlopen", return_value=provider_response) as open_url:
+			result = extract_product_from_image(b"jpeg-data", "image/jpeg")
+		provider_request = open_url.call_args.args[0]
+		payload = json.loads(provider_request.data)
+		self.assertEqual(result["name"], "Label Wine")
+		self.assertEqual(payload["model"], "test-model")
+		self.assertEqual(payload["response_format"], {"type": "json_object"})
+		self.assertEqual(
+			payload["messages"][0]["content"][1]["image_url"]["url"],
+			"data:image/jpeg;base64,anBlZy1kYXRh",
+		)
+		self.assertEqual(provider_request.get_header("Authorization"), "Bearer test-key")
+		open_url.assert_called_once_with(provider_request, timeout=15)
 
 
 class IngressSortLinkTests(SimpleTestCase):
@@ -913,6 +947,90 @@ class DefaultCellarBootstrapTests(TestCase):
 		created = Product.objects.get(cellar=cellar, name="New Wine")
 		self.assertGreaterEqual(created.pk, 100)
 		self.assertRedirects(created_response, f"/cellar/purchase/add/{created.pk}/", fetch_redirect_response=False)
+
+	@override_settings(VISION_API_KEY="configured-key", VISION_API_URL="https://vision.example", VISION_MODEL="vision-model")
+	def test_product_form_offers_ipad_label_capture(self):
+		owner = User.objects.create_user(username="label-camera-user")
+		create_default_cellar_and_rack(owner)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		response = self.client.get("/cellar/product/add/")
+		self.assertEqual(response.status_code, 200)
+		self.assertContains(response, 'id="label-image"')
+		self.assertContains(response, 'capture="environment"')
+		self.assertContains(response, "/cellar/product/analyze-label/")
+		self.assertContains(response, "Review every extracted value before saving")
+
+	@override_settings(VISION_API_KEY="", VISION_API_URL="https://vision.example", VISION_MODEL="vision-model")
+	def test_product_form_omits_label_capture_without_api_key(self):
+		owner = User.objects.create_user(username="label-camera-disabled-user")
+		create_default_cellar_and_rack(owner)
+		self.client.force_login(owner)
+		response = self.client.get("/cellar/product/add/")
+		self.assertNotContains(response, 'id="label-image"')
+
+	@patch("cellar.views.extract_product_from_image")
+	def test_label_analysis_maps_existing_catalog_values(self, analyze_label):
+		owner = User.objects.create_user(username="label-analysis-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		style = Style.objects.create(name="Shiraz", cellar=cellar)
+		region = CountryStateRegion.objects.create(
+			cellar=cellar,
+			country="Australia",
+			state="South Australia",
+			region="Barossa Valley",
+		)
+		analyze_label.return_value = {
+			"name": "Reserve Shiraz",
+			"year": 2021,
+			"vinyard": "Example Estate",
+			"country": "Australia",
+			"state": "South Australia",
+			"region": "Barossa Valley",
+			"style": "shiraz",
+			"producer_url": "https://example.com/wine",
+			"raw_text": "EXAMPLE ESTATE RESERVE SHIRAZ 2021",
+			"confidence": {"name": 0.96, "year": "invalid"},
+		}
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		image = SimpleUploadedFile("label.jpg", b"jpeg-data", content_type="image/jpeg")
+		response = self.client.post("/cellar/product/analyze-label/", {"label_image": image})
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.json()["fields"], {
+			"name": "Reserve Shiraz",
+			"vinyard": "Example Estate",
+			"producer_url": "https://example.com/wine",
+			"year": 2021,
+			"style": style.pk,
+			"csr": region.pk,
+		})
+		self.assertEqual(response.json()["confidence"], {"name": 0.96})
+		self.assertEqual(response.json()["raw_text"], "EXAMPLE ESTATE RESERVE SHIRAZ 2021")
+		analyze_label.assert_called_once_with(b"jpeg-data", "image/jpeg")
+
+	@patch("cellar.views.extract_product_from_image")
+	def test_label_analysis_rejects_unsupported_images(self, analyze_label):
+		owner = User.objects.create_user(username="label-type-user")
+		create_default_cellar_and_rack(owner)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		image = SimpleUploadedFile("label.heic", b"heic-data", content_type="image/heic")
+		response = self.client.post("/cellar/product/analyze-label/", {"label_image": image})
+		self.assertEqual(response.status_code, 415)
+		analyze_label.assert_not_called()
+
+	@patch("cellar.views.extract_product_from_image", side_effect=VisionConfigurationError("Configure vision API"))
+	def test_label_analysis_reports_missing_provider_configuration(self, analyze_label):
+		owner = User.objects.create_user(username="label-config-user")
+		create_default_cellar_and_rack(owner)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		image = SimpleUploadedFile("label.png", b"png-data", content_type="image/png")
+		response = self.client.post("/cellar/product/analyze-label/", {"label_image": image})
+		self.assertEqual(response.status_code, 503)
+		self.assertEqual(response.json()["message"], "Configure vision API")
 
 	def test_product_create_edit_copy_and_import_without_variety(self):
 		owner = User.objects.create_superuser(username="product-workflow-user", password="test-password")

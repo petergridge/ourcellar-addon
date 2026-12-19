@@ -92,6 +92,21 @@ def main():
         "allowed_hosts",
         os.environ.get("DJANGO_ALLOWED_HOSTS", DEFAULT_ALLOWED_HOSTS),
     )
+    os.environ["HA_CELLAR_VISION_API_KEY"] = options.get(
+        "vision_api_key",
+        os.environ.get("HA_CELLAR_VISION_API_KEY", ""),
+    )
+    os.environ["HA_CELLAR_VISION_API_URL"] = options.get(
+        "vision_api_url",
+        os.environ.get(
+            "HA_CELLAR_VISION_API_URL",
+            "https://api.openai.com/v1/chat/completions",
+        ),
+    )
+    os.environ["HA_CELLAR_VISION_MODEL"] = options.get(
+        "vision_model",
+        os.environ.get("HA_CELLAR_VISION_MODEL", "gpt-4.1-mini"),
+    )
     (DATA_DIR / "media").mkdir(exist_ok=True)
 
     run_manage_command("migrate", "--noinput")

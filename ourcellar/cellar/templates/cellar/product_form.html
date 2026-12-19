@@ -10,6 +10,14 @@
 
 
 {% block content %}
+<style>
+  #label-preview {
+    width: 100%;
+    max-height: 360px;
+    object-fit: contain;
+    background: #f7f8f7;
+  }
+</style>
 <div class="container">
   {% navbar request.user 'cellar' %}
 </div>
@@ -20,7 +28,35 @@
     <div class="page-header">
         <h1>{% if form.instance.pk %}Edit product{% else %}Add product{% endif %}</h1>
     </div>
-    <form method="POST" class="form-panel">
+    {% if not form.instance.pk and vision_enabled %}
+    <section class="form-panel mb-3" aria-labelledby="label-scan-title">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <div>
+                <h2 id="label-scan-title" class="h5 mb-1">Scan bottle label</h2>
+                <p class="text-body-secondary mb-0">Use the iPad camera or choose a photo. Review every extracted value before saving.</p>
+            </div>
+            <label class="btn btn-outline-primary btn-sm mb-0" for="label-image">
+                <i class="bi bi-camera me-1" aria-hidden="true"></i>Capture label
+            </label>
+            <input class="visually-hidden" id="label-image" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">
+        </div>
+        <div id="label-preview-wrap" class="d-none mb-3">
+            <img id="label-preview" class="img-fluid rounded border" alt="Selected bottle label preview">
+        </div>
+        <div class="page-actions">
+            <button class="btn btn-primary btn-sm" id="analyze-label" type="button" disabled>
+                <i class="bi bi-stars me-1" aria-hidden="true"></i>Read label
+            </button>
+            <span class="small text-body-secondary" id="label-scan-status" role="status"></span>
+        </div>
+        <div id="label-suggestions" class="alert alert-info d-none mt-3 mb-0" role="status"></div>
+        <details id="label-text" class="d-none mt-3">
+            <summary>Text read from label</summary>
+            <pre class="small mt-2 mb-0 text-wrap" id="label-text-content"></pre>
+        </details>
+    </section>
+    {% endif %}
+    <form method="POST" class="form-panel" id="product-form">
         {% csrf_token %}
         {% bootstrap_form form layout="horizontal" %}
         <div class="form-actions">
@@ -31,3 +67,114 @@
     {{ form.media.js }}
 </div>
 {% endblock content %}
+
+{% block script %}
+<script>
+  async function prepareLabelImage(image) {
+    if (!window.createImageBitmap) return image;
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(image, { imageOrientation: 'from-image' });
+    } catch (error) {
+      console.warn('Using the original label image.', error);
+      return image;
+    }
+    const maxDimension = 2400;
+    const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise((resolve, reject) => {
+      canvas.toBlob(result => result ? resolve(result) : reject(new Error('The image could not be prepared.')), 'image/jpeg', 0.88);
+    });
+    return new File([blob], 'label.jpg', { type: 'image/jpeg' });
+  }
+
+  const labelInput = document.getElementById('label-image');
+  if (labelInput) {
+    const analyzeButton = document.getElementById('analyze-label');
+    const preview = document.getElementById('label-preview');
+    const previewWrap = document.getElementById('label-preview-wrap');
+    const scanStatus = document.getElementById('label-scan-status');
+    const suggestions = document.getElementById('label-suggestions');
+    const labelText = document.getElementById('label-text');
+    const labelTextContent = document.getElementById('label-text-content');
+    let previewUrl = null;
+
+    labelInput.addEventListener('change', function () {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      const image = labelInput.files[0];
+      analyzeButton.disabled = !image;
+      previewWrap.classList.toggle('d-none', !image);
+      suggestions.classList.add('d-none');
+      labelText.classList.add('d-none');
+      if (image) {
+        previewUrl = URL.createObjectURL(image);
+        preview.src = previewUrl;
+      }
+    });
+
+    analyzeButton.addEventListener('click', async function () {
+      const image = labelInput.files[0];
+      if (!image) return;
+      analyzeButton.disabled = true;
+      scanStatus.textContent = 'Reading label...';
+      suggestions.classList.add('d-none');
+
+      const data = new FormData();
+      try {
+        data.append('label_image', await prepareLabelImage(image));
+        const response = await fetch('{% url "cellar:product-label-analyze" %}', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'X-CSRFToken': getCookie('csrftoken'),
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+          body: data,
+        });
+        const result = await response.json();
+        if (!response.ok || result.status !== 'OK') {
+          throw new Error(result.message || 'The label could not be read.');
+        }
+
+        for (const [name, value] of Object.entries(result.fields || {})) {
+          const field = document.getElementById(`id_${name}`);
+          if (field && value !== null && value !== '') {
+            field.value = value;
+            field.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        }
+
+        const reviewNotes = [];
+        const confidenceNotes = Object.entries(result.confidence || {})
+          .filter(([, value]) => typeof value === 'number')
+          .map(([field, value]) => `${field.replaceAll('_', ' ')} ${Math.round(value * 100)}%`);
+        if (confidenceNotes.length) reviewNotes.push(`Confidence: ${confidenceNotes.join(', ')}.`);
+        if (result.suggestions.style && !result.fields.style) reviewNotes.push(`Style suggestion: ${result.suggestions.style}. Select a matching style or leave the existing choice.`);
+        if (result.suggestions.region && !result.fields.csr) reviewNotes.push(`Region suggestion: ${[result.suggestions.region, result.suggestions.state, result.suggestions.country].filter(Boolean).join(', ')}. Select a matching region or leave it blank.`);
+        suggestions.textContent = reviewNotes.length
+          ? `Review the extracted fields. ${reviewNotes.join(' ')}`
+          : 'Review the extracted fields before saving. Values marked with low confidence may need correction.';
+        suggestions.classList.remove('d-none');
+
+        if (result.raw_text) {
+          labelTextContent.textContent = result.raw_text;
+          labelText.classList.remove('d-none');
+        }
+        scanStatus.textContent = 'Label read. Review the form.';
+        showToast('Label details added for review.', 'success');
+        document.getElementById('product-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } catch (error) {
+        console.error(error);
+        scanStatus.textContent = error.message;
+        showToast(error.message, 'danger');
+      } finally {
+        analyzeButton.disabled = false;
+      }
+    });
+  }
+</script>
+{% endblock script %}

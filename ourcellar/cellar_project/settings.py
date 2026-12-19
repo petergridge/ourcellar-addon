@@ -43,6 +43,13 @@ CSRF_TRUSTED_ORIGINS.extend(
     for scheme in ('http', 'https')
 )
 CSRF_FAILURE_VIEW = 'cellar_project.csrf.csrf_failure'
+VISION_API_KEY = os.environ.get('HA_CELLAR_VISION_API_KEY', '')
+VISION_API_URL = os.environ.get(
+    'HA_CELLAR_VISION_API_URL',
+    'https://api.openai.com/v1/chat/completions',
+)
+VISION_MODEL = os.environ.get('HA_CELLAR_VISION_MODEL', 'gpt-4.1-mini')
+VISION_TIMEOUT_SECONDS = int(os.environ.get('HA_CELLAR_VISION_TIMEOUT', '45'))
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,

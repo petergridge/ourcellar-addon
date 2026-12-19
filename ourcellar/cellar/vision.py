@@ -1,0 +1,119 @@
+import base64
+import json
+import re
+from urllib import error, request
+
+from django.conf import settings
+
+
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
+SUPPORTED_IMAGE_TYPES = {
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+}
+
+
+class VisionConfigurationError(Exception):
+    pass
+
+
+class VisionAPIError(Exception):
+    pass
+
+
+def _extract_message_content(response_data):
+    try:
+        content = response_data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise VisionAPIError("The vision provider returned an invalid response.") from exc
+
+    if isinstance(content, list):
+        content = "".join(
+            part.get("text", "")
+            for part in content
+            if isinstance(part, dict)
+        )
+    if not isinstance(content, str) or not content.strip():
+        raise VisionAPIError("The vision provider returned no label data.")
+    return content.strip()
+
+
+def _parse_json_content(content):
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.IGNORECASE)
+    try:
+        parsed = json.loads(cleaned)
+    except json.JSONDecodeError as exc:
+        raise VisionAPIError("The vision provider returned unreadable label data.") from exc
+    if not isinstance(parsed, dict):
+        raise VisionAPIError("The vision provider returned an invalid label object.")
+    return parsed
+
+
+def _prompt():
+    return (
+        "Read only information visible on this wine bottle label. Do not infer, guess, or search. "
+        "Return one JSON object with these keys: name, year, vinyard, country, state, region, "
+        "style, producer_url, raw_text, confidence. Use null for unreadable or absent values. "
+        "The year must be an integer or null. confidence must be an object containing the same "
+        "field names with numeric values from 0 to 1. raw_text should contain the label text "
+        "you could read. Keep style to a visible wine-style description."
+    )
+
+
+def extract_product_from_image(image_bytes, content_type):
+    api_key = getattr(settings, "VISION_API_KEY", "").strip()
+    api_url = getattr(settings, "VISION_API_URL", "").strip()
+    model = getattr(settings, "VISION_MODEL", "").strip()
+    if not api_key or not api_url or not model:
+        raise VisionConfigurationError(
+            "Label scanning is not configured. Set the vision API key, URL, and model."
+        )
+
+    encoded_image = base64.b64encode(image_bytes).decode("ascii")
+    payload = {
+        "model": model,
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": _prompt()},
+                    {
+                        "type": "image_url",
+                        "image_url": {
+                            "url": f"data:{content_type};base64,{encoded_image}",
+                            "detail": "high",
+                        },
+                    },
+                ],
+            }
+        ],
+        "response_format": {"type": "json_object"},
+        "temperature": 0,
+    }
+    provider_request = request.Request(
+        api_url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+
+    try:
+        with request.urlopen(
+            provider_request,
+            timeout=getattr(settings, "VISION_TIMEOUT_SECONDS", 45),
+        ) as response:
+            response_body = response.read(2_000_001)
+    except error.HTTPError as exc:
+        raise VisionAPIError("The vision provider rejected the label request.") from exc
+    except (error.URLError, TimeoutError, OSError) as exc:
+        raise VisionAPIError("The vision provider could not be reached.") from exc
+
+    try:
+        response_data = json.loads(response_body)
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise VisionAPIError("The vision provider returned invalid JSON.") from exc
+    return _parse_json_content(_extract_message_content(response_data))
