@@ -3,6 +3,132 @@
 HA Cellar is a wine-cellar inventory and rack management add-on. Open its web
 interface from the Home Assistant sidebar after starting the add-on.
 
+## New user guide: from empty rack to empty bottle
+
+HA Cellar tracks the bottle's practical life cycle so you can spend less time
+asking, "Where did I put that Barossa Shiraz?" and more time on the important
+part: deciding whether it is old enough to open.
+
+### 1. Sign in and choose a role
+
+- **Full Access** is for people who manage products, purchases, and racks.
+- **Admin** also exposes Django administration and data tools.
+- **Read Only** can browse Products and Inventory and add available bottles to
+a pick list, but cannot change stock or pick a bottle.
+
+The current role appears in the navigation bar as **Access**. Switch roles only
+when you need a different level of control; your wine is unlikely to benefit
+from accidental administration privileges.
+
+### 2. Create or shape a rack
+
+A default rack is created during setup. To add another rack, open **Racks** and
+choose **Add rack**. Give it a sensible name such as `Main Rack`, rather than
+`Rack 17 Final Final This Time`.
+
+For each rack:
+
+1. Open **Racks** and select **Configure**.
+2. Add rows and columns to match the physical rack.
+3. Choose whether newly created cells hold one or two bottles.
+4. Select an existing cell to enable or disable it and change its capacity.
+5. Do not reduce a two-bottle cell to one bottle while its second position is
+   occupied. HA Cellar will politely refuse and save you from inventing a
+   bottle-shaped space that does not exist.
+
+Rows and columns are labels for rack locations. A bottle in row 2, column 3 is
+always easier to find than one described as "somewhere near the good one."
+
+### 3. Add the product
+
+Open **Products** and choose **Add product**. Enter the product's stable details:
+name, year, vineyard, region, style, current value, and producer website where
+useful.
+
+If label scanning is configured, select **Capture label** on an iPad or Android
+device, take a clear photo, and choose **Read label**. Review every extracted
+field before saving. AI is helpful, but it has not tasted the wine and may still
+mistake a decorative word for the actual product name.
+
+### 4. Record the purchase
+
+After saving a new product, HA Cellar opens **Add purchase**. Record the date,
+price, purchaser, and volume. Saving the purchase creates that many **unracked**
+bottles. They exist in inventory, but they have not yet been assigned rack
+positions.
+
+For later purchases, use the product's actions menu and choose **Purchase**.
+
+### 5. Put the bottles in the rack
+
+From the product actions menu, choose **Rack Product**. In allocation mode:
+
+1. Select the rack.
+2. Select an empty position in the grid.
+3. Repeat until the remaining unracked count is zero.
+
+The bottle is now **In Stock** at a known location. HA Cellar's grid is the digital
+map; the physical bottle still needs to go into the corresponding rack position.
+Reality remains responsible for that last metre.
+
+Use **Unrack** when moving an in-stock bottle out of the rack without consuming
+it. The bottle returns to unracked inventory.
+
+### 6. Find and reserve bottles
+
+Open **Products** or **Inventory** to locate wine:
+
+- Search by name, year, or style.
+- In **Inventory**, select an occupied rack cell to inspect its bottle positions.
+- Use **Add to pick list** to reserve one specific bottle from Inventory or a
+  quantity from a Product action menu.
+
+If an active pick list exists, HA Cellar adds to it. Otherwise, it creates a new
+one. Reserved bottles are still in the rack, but are now committed to that list.
+No secret handshake is required.
+
+A Read Only user can make reservations. This is useful for guests, household
+members, or anyone who should be allowed to choose the wine without moving,
+editing, or mysteriously reclassifying the rest of the cellar.
+
+### 7. Pick the wine
+
+Open **Pick lists** and choose the active list. Its details show each bottle's
+rack, row, column, and bottle position. The rack pick view highlights the
+required locations.
+
+There are two choices for Full Access and Admin users:
+
+- **Add to pick list** reserves the bottle for later.
+- **Pick** immediately supplies the bottle and removes it from the rack.
+
+Read Only users can only reserve; they cannot directly pick stock.
+
+When all reserved bottles have been picked or removed from the list, the list
+closes automatically. It remains available in **All** pick lists for history.
+
+### 8. Open, pour, and enjoy
+
+After pressing **Pick**, physically take the indicated bottle from the rack. HA
+Cellar now considers it supplied. At this point, opening it is strongly
+encouraged, but not technically enforced by the software.
+
+If the bottle was selected by mistake, use **Remove** on a reserved bottle or
+**Return** on a supplied bottle before treating it as consumed. Remove returns a
+reserved bottle to in-stock inventory. Return keeps the original history and
+creates a replacement unracked inventory record.
+
+Once the wine is genuinely consumed, leave the supplied transaction as part of
+the pick-list history. That is how HA Cellar remembers the bottle lived a full
+and useful life.
+
+## Typical role guide
+
+- Read Only: browse, search, and reserve.
+- Full Access: create and maintain products, purchases, racks, and stock; reserve
+  and pick bottles.
+- Admin: Full Access plus administration and extract/import tools.
+
 ## Configuration
 
 - `allowed_hosts`: Comma-separated hostnames or IP addresses used to reach the

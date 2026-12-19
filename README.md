@@ -17,4 +17,5 @@ Back up existing data before upgrading or moving from a local add-on. A
 repository-installed add-on has its own data directory and does not
 automatically import data from a local add-on.
 
-For detailed configuration, see [DOCS.md](ourcellar/DOCS.md).
+For configuration, supported AI providers, and the complete new-user workflow
+from rack creation to drinking the wine, see [DOCS.md](ourcellar/DOCS.md#new-user-guide-from-empty-rack-to-empty-bottle).
