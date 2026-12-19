@@ -26,6 +26,10 @@ unrack a bottle in position 2 before reducing a cell to one-bottle capacity.
 Cellar selection is hidden in the main interface. New racks use the current
 default cellar; existing cellars and racks are retained.
 
+Adding bottles from Products reserves them immediately on the current active
+pick list. A new list is created when no active list exists, and a list closes
+when all of its bottles have been picked or declined.
+
 The sidebar uses Home Assistant ingress. Port 8000 is also available on the
 local network; do not expose it directly to the internet.
 For local access, include the hostname or IP address used by your browser in

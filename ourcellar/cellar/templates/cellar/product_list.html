@@ -30,44 +30,31 @@
   {% navbar request.user 'cellar' %}
 </div>
 
-<div class="container">
-  <div style="display: flex; justify-content: space-between; align-items: center" class="d-flex">
-    <ul class="nav nav-tabs">
-      <li class="nav-item">
-        <a class="nav-link active" aria-current="Products" href="{% url 'cellar:product-list' %}"><span
-            class="material-icons md-18">liquor</span>Products</a>
-      </li>
-      <li class="nav-item">
-        <a class="nav-link" href="{% url 'cellar:style-list' %}"><span
-            class="material-icons md-18">verified</span>Styles</a>
-      </li>
-      <li class="nav-item">
-        <a class="nav-link" href="{% url 'cellar:csr-list' %}" tabindex="-1" aria-disabled="false">
-          <span class="material-icons md-18">public</span>Regions</a>
-      </li>
-    </ul>
-
-
-    <ul class="nav nav-pills nav-fill gap-2">
-      <li class="nav-item">
-        <div class="form-check form-switch form-check-reverse">
-          {% if archived == True %}
-          <input class="form-check-input" type="checkbox" id="archived" data-toggle="toggle" onclick="Archived()"
-            checked>
-          {% else %}
-          <input class="form-check-input" type="checkbox" id="archived" data-toggle="toggle" onclick="Archived()">
-          {% endif %}
-          <label class="form-check-label" for="archived">Display Archived</label>
-        </div>
-      </li>
+<div class="container app-content">
+  <div class="page-header">
+    <h1>Products</h1>
+    <div class="page-actions">
+      <div class="form-check form-switch mb-0">
+        <input class="form-check-input" type="checkbox" id="archived" onclick="Archived()" {% if archived == True %}checked{% endif %}>
+        <label class="form-check-label" for="archived">Display archived</label>
+      </div>
       {% if not archived == True and can_manage_cellar %}
-      <li>
-        <a class="btn btn-sm btn-outline-primary" aria-current="page" href="{% url 'cellar:product-add' %}">Add</a>
-      </li>
+      <a class="btn btn-sm btn-primary" href="{% url 'cellar:product-add' %}"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add product</a>
       {% endif %}
-    </ul>
-
+    </div>
   </div>
+
+  <ul class="nav nav-tabs mb-3">
+    <li class="nav-item">
+      <a class="nav-link active" aria-current="page" href="{% url 'cellar:product-list' %}">Products</a>
+    </li>
+    <li class="nav-item">
+      <a class="nav-link" href="{% url 'cellar:style-list' %}">Styles</a>
+    </li>
+    <li class="nav-item">
+      <a class="nav-link" href="{% url 'cellar:csr-list' %}">Regions</a>
+    </li>
+  </ul>
 
   <form method="get" class="d-flex gap-2 my-3" role="search">
     <label class="visually-hidden" for="product-search">Search products</label>
@@ -79,9 +66,16 @@
     {% endif %}
   </form>
 
-  <div class="border border-3 rounded">
-    {% if table %}
-    {% render_table table %}
+  <div class="table-frame">
+    {% if table.rows %}
+      {% render_table table %}
+    {% else %}
+      <div class="empty-state">
+        <i class="bi bi-bottle" aria-hidden="true"></i>
+        <h2>No products found</h2>
+        <p>{% if request.GET.ex %}Try a different name, year, or style.{% else %}Add a product to start tracking inventory.{% endif %}</p>
+        {% if not archived == True and can_manage_cellar %}<a class="btn btn-primary btn-sm" href="{% url 'cellar:product-add' %}">Add product</a>{% endif %}
+      </div>
     {% endif %}
   </div>
   <div class="text-right">

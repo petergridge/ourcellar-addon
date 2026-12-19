@@ -1010,6 +1010,8 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertContains(response, "Product 00")
 		self.assertContains(response, "Product 24")
 		self.assertContains(response, f'href="/cellar/product/{product.pk}/"')
+		self.assertNotContains(response, "Visible columns")
+		self.assertNotContains(response, "django_tables2_column_shifter")
 		self.assertFalse(hasattr(response.context["table"], "page"))
 		self.assertEqual(response.context["table"].rows[0].record.name, "Product 24")
 
@@ -1279,10 +1281,10 @@ class DefaultCellarBootstrapTests(TestCase):
 		products = self.client.get("/cellar/product/list/")
 		self.assertContains(products, f'href="/cellar/rack/productview/{product.pk}/?mode=unrack">Unrack bottles</a>')
 		allocation = self.client.get(f"/cellar/rack/productview/{product.pk}/?mode=unrack")
-		self.assertContains(allocation, "<h4>Product Allocation</h4>")
+		self.assertContains(allocation, "<h1>Product allocation</h1>")
 		self.assertContains(allocation, f'href="/cellar/rack/productview/{product.pk}/?mode=allocate">Allocate</a>')
 		self.assertContains(allocation, f'href="/cellar/rack/productview/{product.pk}/?mode=unrack" aria-current="page">Unrack</a>')
-		self.assertContains(allocation, 'href="/cellar/product/list/">Products</a>')
+		self.assertContains(allocation, 'href="/cellar/product/list/">Back to products</a>')
 		self.assertContains(allocation, "slotElement.disabled = true;")
 		self.assertContains(allocation, f'aria-label="Unrack Unrack Wine-2020, row 1, column 1, position 2"')
 		response = self.client.post(
@@ -1417,13 +1419,17 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertContains(rack_page, 'pickButton.addEventListener("click", () => Toggle(cell, user, item.slot));')
 		self.assertNotContains(rack_page, "Reserve ' + item.name")
 
-	def test_reservation_and_case_popup_with_csrf(self):
+	def test_reservation_add_with_csrf(self):
 		owner = User.objects.create_user(username="reservation-csrf-user")
 		create_default_cellar_and_rack(owner)
 		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
 		style = Style.objects.create(name="Reservation CSRF Style", cellar=cellar)
 		product = Product.objects.create(cellar=cellar, name="Reservation CSRF Wine", style=style)
-		Inventory.objects.create(cellar=cellar, product=product, status=Inventory.INSTOCK)
+		inventory = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.INSTOCK)
+		location = Location.objects.get(rack=rack, row=1, column=1)
+		location.inventory = inventory
+		location.save(update_fields=["inventory"])
 		client = Client(enforce_csrf_checks=True)
 		client.force_login(owner)
 		page = client.get("/cellar/product/list/")
@@ -1434,10 +1440,10 @@ class DefaultCellarBootstrapTests(TestCase):
 			data=f'{{"payload": {{"user": {owner.pk}, "volume": 1}}}}',
 			content_type="application/json", **headers)
 		self.assertEqual(response.status_code, 200)
-		case = client.post("/cellar/request/modal/", data="{}", content_type="application/json", **headers)
-		self.assertEqual(case.status_code, 200)
-		self.assertEqual(case.json()["cart"][0]["product"], str(product.pk))
-		self.assertEqual(case.json()["cart"][0]["volume"], 1)
+		inventory.refresh_from_db()
+		self.assertEqual(inventory.status, Inventory.RESERVED)
+		self.assertEqual(inventory.request_id, response.json()["request_id"])
+		self.assertNotIn("cart", client.session)
 
 	def test_pick_list_has_no_requester_and_shows_bottle_location(self):
 		self.assertNotIn("requested_by", {field.name for field in Request._meta.get_fields()})
@@ -1529,7 +1535,7 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertFalse(hasattr(response.context["inventory2"], "page"))
 		self.assertContains(response, f'href="/cellar/request/pick/{pick_list.pk}/?rack={rack.pk}"', count=8)
 
-	def test_finalised_reservation_appears_in_requests_with_location(self):
+	def test_add_reservation_uses_active_pick_list_and_closes_when_complete(self):
 		owner = User.objects.create_user(username="reservation-flow-user")
 		create_default_cellar_and_rack(owner)
 		cellar = Cellar.objects.get(owner=owner)
@@ -1558,28 +1564,36 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.client.get("/cellar/r")
 		product_page = self.client.get("/cellar/product/list/")
 		self.assertEqual(product_page.status_code, 200)
-		self.assertNotContains(product_page, 'onclick="RequestModal(); return false;"')
-		self.assertContains(product_page, 'id="cartmodal"')
-		self.assertContains(product_page, 'id="cartmodal"')
-		self.assertContains(product_page, 'src="/static/cartmodal.js"')
+		self.assertNotContains(product_page, 'id="cartmodal"')
+		self.assertContains(product_page, "Bottles to add to pick list")
+		self.assertContains(product_page, ">Add</button>")
+		self.assertContains(product_page, "data-bs-dismiss=\"modal\">Close</button>")
 		self.assertContains(product_page, "const url = `cellar/request/product/${product}/`;")
-		self.assertContains(product_page, "await RequestModal()")
 
-		cart_response = self.client.post(
+		add_response = self.client.post(
 			f"/cellar/request/product/{product.pk}/",
-			data='{"payload": {"volume": 2}}',
+			data='{"payload": {"volume": 1}}',
 			content_type="application/json",
 			HTTP_X_REQUESTED_WITH="XMLHttpRequest",
 		)
-		self.assertEqual(cart_response.status_code, 200)
+		self.assertEqual(add_response.status_code, 200)
+		request_record = Request.objects.get(cellar=cellar)
+		self.assertTrue(request_record.active)
+		self.assertEqual(add_response.json()["request_id"], request_record.pk)
+		add_to_existing_response = self.client.post(
+			f"/cellar/request/product/{product.pk}/",
+			data='{"payload": {"volume": 1}}',
+			content_type="application/json",
+			HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+		)
+		self.assertEqual(add_to_existing_response.json()["request_id"], request_record.pk)
+		self.assertEqual(Request.objects.filter(cellar=cellar).count(), 1)
+		self.assertNotIn("cart", self.client.session)
 
-		finalise_response = self.client.get("/cellar/request/continue/?action=Finalise")
-		self.assertEqual(finalise_response.status_code, 302)
 		inventory.refresh_from_db()
 		second_inventory.refresh_from_db()
 		self.assertEqual(inventory.status, Inventory.RESERVED)
 		self.assertEqual(second_inventory.status, Inventory.RESERVED)
-		request_record = Request.objects.get(cellar=cellar)
 		self.assertTrue(RequestInventory.objects.filter(
 			request=request_record,
 			inventory=inventory,
@@ -1608,6 +1622,7 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertEqual(rack_response.status_code, 200)
 		self.assertContains(rack_response, "Reservation Wine")
 		self.assertContains(rack_response, f'id="slot-{location.pk}-1"')
+
 		self.assertContains(rack_response, f'id="slot-{location.pk}-2"')
 		allocation_response = self.client.post(
 			f"/cellar/rackproduct/{location.pk}/",
@@ -1646,6 +1661,43 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertEqual(pick_response.status_code, 200)
 		self.assertEqual(len(self.client.get("/cellar/request/list/").context["table"].rows), 0)
 		self.assertEqual(len(self.client.get("/cellar/request/list/all/").context["table"].rows), 1)
+		request_record.refresh_from_db()
+		self.assertFalse(request_record.active)
+
+	def test_declining_last_bottle_closes_list_and_next_add_creates_new_list(self):
+		owner = User.objects.create_user(username="closed-pick-list-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
+		style = Style.objects.create(name="Closed Pick List Style", cellar=cellar)
+		product = Product.objects.create(cellar=cellar, name="Closed Pick List Wine", style=style)
+		inventory = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.INSTOCK)
+		location = Location.objects.get(rack=rack, row=1, column=1)
+		location.inventory = inventory
+		location.save(update_fields=["inventory"])
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+
+		first_add = self.client.post(
+			f"/cellar/request/product/{product.pk}/",
+			data='{"payload": {"volume": 1}}',
+			content_type="application/json",
+			HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+		)
+		first_pick_list = Request.objects.get(pk=first_add.json()["request_id"])
+		self.client.get(f"/cellar/request/return/{inventory.pk}/")
+		first_pick_list.refresh_from_db()
+		self.assertFalse(first_pick_list.active)
+
+		second_add = self.client.post(
+			f"/cellar/request/product/{product.pk}/",
+			data='{"payload": {"volume": 1}}',
+			content_type="application/json",
+			HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+		)
+		second_pick_list = Request.objects.get(pk=second_add.json()["request_id"])
+		self.assertNotEqual(second_pick_list.pk, first_pick_list.pk)
+		self.assertTrue(second_pick_list.active)
 
 	def test_existing_rack_still_gets_default_user_role(self):
 		owner = User.objects.create_user(username="existing-rack-owner")

@@ -6,16 +6,17 @@
 {% endblock navbar %}
 
 {% block content %}
-<div class="container">
-    <div>
-        <h3> {% if form.instance.pk %}Update{% else %}Create Region{% endif %} {{form.instance.name}}</h3>
-        <form method="POST">
-            <!-- Security token -->
-            {% csrf_token %}
-            {% bootstrap_form form layout="horizontal" %} 
-            <input class="btn btn-outline-primary btn-sm" type="submit" value="Submit">
-            <a class="btn btn-outline-primary btn-sm" href="{% url 'cellar:csr-list' %}">Cancel</a>
-        </form>
+<div class="container app-content">
+    <div class="page-header">
+        <h1>{% if form.instance.pk %}Edit region{% else %}Add region{% endif %}</h1>
     </div>
+    <form method="POST" class="form-panel">
+        {% csrf_token %}
+        {% bootstrap_form form layout="horizontal" %}
+        <div class="form-actions">
+            <button class="btn btn-primary btn-sm" type="submit"><i class="bi bi-check-lg me-1" aria-hidden="true"></i>Save region</button>
+            <a class="btn btn-outline-secondary btn-sm" href="{% url 'cellar:csr-list' %}">Cancel</a>
+        </div>
+    </form>
 </div>
 {% endblock content %}

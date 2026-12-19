@@ -6,14 +6,15 @@
 {% endblock navbar %}
 
 {% block content %}
-<div class="container">
-    <h3> {% if form.instance.pk %}Update{% else %}Create{% endif %} Product</h3>
-    <form method="POST"  autocomplete="off">
-        <!-- Security token -->
-        {% csrf_token %}    
-        <video autoplay></video>
-        <input class="btn btn-outline-primary btn-sm" type="submit" value="Submit">
-        <a class="btn btn-outline-primary btn-sm" href="{% url 'cellar:product-list' %}" >Cancel</a>
+<div class="container app-content">
+    <div class="page-header"><h1>Capture product image</h1></div>
+    <form method="POST" autocomplete="off" class="form-panel">
+        {% csrf_token %}
+        <video class="img-fluid rounded mb-3" autoplay></video>
+        <div class="form-actions">
+            <button class="btn btn-primary btn-sm" type="submit">Save image</button>
+            <a class="btn btn-outline-secondary btn-sm" href="{% url 'cellar:product-list' %}">Cancel</a>
+        </div>
     </form>
     <script>
         navigator.mediaDevices

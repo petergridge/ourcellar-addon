@@ -1,5 +1,6 @@
 {% load static %}
 {% load help_tags %}
+{% load django_bootstrap5 %}
 <!DOCTYPE html>
 <html>
 
@@ -9,15 +10,371 @@
   <title>{% block title %}{% endblock %}</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/bootstrap-icons.min.css">
   <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
-  <!-- <script type="text/javascript" src="{% static 'cartmodal.js' %}"></script> -->
-  <script defer src="{% static 'cartmodal.js' %}"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script>
-  <script type="text/javascript" src="{% static  'django_tables2_column_shifter/js/django_tables2_column_shifter.min.js' %}"></script>
-
-
-
+  {% bootstrap_css %}
 
   <style type="text/css">
+    :root {
+      --ha-accent: #7a2638;
+      --ha-accent-dark: #5d1c2a;
+      --ha-success: #356b54;
+      --ha-text: #20252a;
+      --ha-muted: #657078;
+      --ha-border: #dfe3e6;
+      --ha-surface: #ffffff;
+      --ha-canvas: #f5f6f4;
+      --ha-radius: 6px;
+    }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      background: var(--ha-canvas);
+      color: var(--ha-text);
+      font-family: "Aptos", "Segoe UI", sans-serif;
+      font-size: 0.95rem;
+    }
+
+    main > .container {
+      max-width: 1200px;
+    }
+
+    h1, h2, h3, h4, h5 {
+      margin-top: 0;
+      font-weight: 650;
+      letter-spacing: 0;
+    }
+
+    h1 { font-size: 2rem; }
+    h2 { font-size: 1.65rem; }
+    h3 { font-size: 1.4rem; }
+    h4 { font-size: 1.2rem; }
+
+    a {
+      color: var(--ha-accent);
+    }
+
+    a:hover {
+      color: var(--ha-accent-dark);
+    }
+
+    .app-navbar {
+      min-height: 64px;
+      padding: 0.65rem 0.9rem;
+      border: 1px solid var(--ha-border);
+      border-top: 0;
+      border-radius: 0 0 var(--ha-radius) var(--ha-radius);
+      background: var(--ha-surface);
+      box-shadow: 0 2px 10px rgba(32, 37, 42, 0.05);
+    }
+
+    .app-navbar .navbar-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      margin-right: 1.25rem;
+      color: var(--ha-text);
+      font-size: 1.12rem;
+      font-weight: 700;
+    }
+
+    .app-brand-mark {
+      display: inline-flex;
+      width: 32px;
+      height: 32px;
+      align-items: center;
+      justify-content: center;
+      border-radius: var(--ha-radius);
+      background: var(--ha-accent);
+      color: #fff;
+      font-size: 1rem;
+    }
+
+    .app-navbar .nav-link {
+      min-height: 38px;
+      padding: 0.5rem 0.75rem;
+      border-radius: var(--ha-radius);
+      color: #465058;
+      font-weight: 600;
+    }
+
+    .app-navbar .nav-link:hover,
+    .app-navbar .nav-link:focus-visible {
+      background: #f2f3f2;
+      color: var(--ha-accent);
+    }
+
+    .app-navbar .nav-link.active {
+      background: #f6e9ec;
+      color: var(--ha-accent-dark);
+    }
+
+    .app-navbar .dropdown-menu {
+      padding: 0.35rem;
+      border-color: var(--ha-border);
+      border-radius: var(--ha-radius);
+      box-shadow: 0 10px 28px rgba(32, 37, 42, 0.14);
+    }
+
+    .dropdown-item {
+      border-radius: 4px;
+    }
+
+    .btn {
+      border-radius: var(--ha-radius);
+      font-weight: 600;
+    }
+
+    .btn-primary {
+      border-color: var(--ha-accent);
+      background: var(--ha-accent);
+    }
+
+    .btn-primary:hover,
+    .btn-primary:focus {
+      border-color: var(--ha-accent-dark);
+      background: var(--ha-accent-dark);
+    }
+
+    .btn-outline-primary {
+      border-color: #a94f61;
+      color: var(--ha-accent);
+    }
+
+    .btn-outline-primary:hover,
+    .btn-outline-primary:focus {
+      border-color: var(--ha-accent);
+      background: var(--ha-accent);
+      color: #fff;
+    }
+
+    .form-control,
+    .form-select,
+    .input-group-text {
+      min-height: 38px;
+      border-color: #cfd5d9;
+      border-radius: var(--ha-radius);
+    }
+
+    .form-control:focus,
+    .form-select:focus {
+      border-color: #b96878;
+      box-shadow: 0 0 0 0.2rem rgba(122, 38, 56, 0.14);
+    }
+
+    .table {
+      --bs-table-bg: var(--ha-surface);
+      margin-bottom: 0;
+    }
+
+    .table-container.table-responsive {
+      border: 1px solid var(--ha-border);
+      border-radius: var(--ha-radius);
+      background: var(--ha-surface);
+    }
+
+    .table-container thead th {
+      border-bottom: 1px solid var(--ha-border);
+      background: #f7f8f7;
+      color: #4c555c;
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .table > :not(caption) > * > * {
+      padding: 0.72rem 0.8rem;
+    }
+
+    .nav-tabs {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      border-bottom-color: var(--ha-border);
+      scrollbar-width: thin;
+    }
+
+    .nav-tabs .nav-item {
+      flex: 0 0 auto;
+    }
+
+    .nav-tabs .nav-link {
+      color: var(--ha-muted);
+      font-weight: 600;
+    }
+
+    .nav-tabs .nav-link.active {
+      color: var(--ha-accent-dark);
+    }
+
+    .app-toast-region {
+      position: fixed;
+      z-index: 1090;
+      right: 1rem;
+      bottom: 1rem;
+      width: min(360px, calc(100vw - 2rem));
+    }
+
+    .app-toast .toast-body {
+      font-weight: 600;
+    }
+
+    .modal-content {
+      border: 1px solid var(--ha-border);
+      border-radius: 8px;
+      box-shadow: 0 20px 60px rgba(20, 25, 30, 0.2);
+    }
+
+    .modal-header,
+    .modal-footer {
+      border-color: var(--ha-border);
+    }
+
+    .alert {
+      border-radius: var(--ha-radius);
+      box-shadow: 0 2px 10px rgba(32, 37, 42, 0.05);
+    }
+
+    .app-content {
+      padding-top: 1.35rem;
+      padding-bottom: 2.5rem;
+    }
+
+    .page-header {
+      display: flex;
+      min-height: 54px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      margin-bottom: 1rem;
+    }
+
+    .page-header h1,
+    .page-header h2,
+    .page-header h3,
+    .page-header h4 {
+      margin-bottom: 0;
+    }
+
+    .page-actions,
+    .page-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .table-frame {
+      overflow: hidden;
+      border: 1px solid var(--ha-border);
+      border-radius: var(--ha-radius);
+      background: var(--ha-surface);
+    }
+
+    .rack-workspace {
+      overflow-x: auto;
+      padding: 1rem;
+      border: 1px solid var(--ha-border);
+      border-radius: var(--ha-radius);
+      background: var(--ha-surface);
+    }
+
+    .rack-selector {
+      width: fit-content;
+      max-width: 100%;
+      margin-bottom: 0.75rem;
+      overflow-x: auto;
+    }
+
+    .empty-state {
+      padding: 3rem 1.25rem;
+      color: var(--ha-muted);
+      text-align: center;
+    }
+
+    .empty-state > i {
+      display: inline-flex;
+      width: 44px;
+      height: 44px;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 0.75rem;
+      border-radius: var(--ha-radius);
+      background: #f6e9ec;
+      color: var(--ha-accent);
+      font-size: 1.25rem;
+    }
+
+    .empty-state h2 {
+      margin-bottom: 0.35rem;
+      color: var(--ha-text);
+      font-size: 1.15rem;
+    }
+
+    .empty-state p {
+      margin-bottom: 1rem;
+    }
+
+    .form-panel {
+      max-width: 860px;
+      padding: 1.25rem;
+      border: 1px solid var(--ha-border);
+      border-radius: var(--ha-radius);
+      background: var(--ha-surface);
+    }
+
+    .form-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-top: 1.25rem;
+    }
+
+    .auth-page {
+      display: flex;
+      min-height: 100vh;
+      align-items: center;
+      justify-content: center;
+      padding-top: 2rem;
+      padding-bottom: 2rem;
+    }
+
+    .auth-panel {
+      width: min(100%, 430px);
+      padding: 2rem;
+      border: 1px solid var(--ha-border);
+      border-top: 4px solid var(--ha-accent);
+      border-radius: 8px;
+      background: var(--ha-surface);
+      box-shadow: 0 14px 40px rgba(32, 37, 42, 0.1);
+    }
+
+    .auth-panel h1 {
+      margin-bottom: 1.5rem;
+      font-size: 1.55rem;
+    }
+
+    @media (max-width: 767.98px) {
+      .page-header {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .page-header .page-actions,
+      .page-toolbar {
+        width: 100%;
+      }
+    }
+
+    @media (max-width: 991.98px) {
+      .app-navbar .navbar-collapse {
+        padding-top: 0.6rem;
+      }
+
+      .app-navbar .navbar-nav {
+        gap: 0.2rem;
+      }
+    }
+
     div.cell {
       box-sizing: border-box;
       width: 22px;
@@ -193,9 +550,6 @@
 
 <body>
 
-
-  {% load django_bootstrap5 %}
-  {% bootstrap_css %}
   {% bootstrap_javascript %}
   {% bootstrap_messages %}
 
@@ -205,12 +559,34 @@
     {% endblock %}
   </main>
 
-  {% include "cellar/request_modal.html" %}
-
- 
-
+  <div class="app-toast-region" aria-live="polite" aria-atomic="true"></div>
 
   <script>
+
+    function showToast(message, type = 'success') {
+      const region = document.querySelector('.app-toast-region');
+      if (!region) return;
+      const toast = document.createElement('div');
+      toast.className = `toast app-toast align-items-center border-0 bg-${type} text-white`;
+      toast.setAttribute('role', 'status');
+      toast.setAttribute('aria-live', 'polite');
+      toast.setAttribute('aria-atomic', 'true');
+      const wrapper = document.createElement('div');
+      wrapper.className = 'd-flex';
+      const body = document.createElement('div');
+      body.className = 'toast-body';
+      body.textContent = message;
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'btn-close btn-close-white me-2 m-auto';
+      close.setAttribute('data-bs-dismiss', 'toast');
+      close.setAttribute('aria-label', 'Close');
+      wrapper.append(body, close);
+      toast.append(wrapper);
+      region.append(toast);
+      toast.addEventListener('hidden.bs.toast', () => toast.remove(), { once: true });
+      bootstrap.Toast.getOrCreateInstance(toast, { delay: 3500 }).show();
+    }
 
     function getCookie(name) {
       var cookieValue = null;
@@ -242,23 +618,31 @@
           },
           body: JSON.stringify({ payload: formData })
         })
+        const result = await response.json()
         if (!response.ok) {
-          throw new Error("The reservation could not be added.")
+          throw new Error(result.message || "The reservation could not be added.")
         }
-        await response.json()
       } catch (error) {
         console.error(error)
-        window.alert("The reservation could not be added. Please try again.")
+        showToast(error.message || "The reservation could not be added. Please try again.", 'danger')
         return
       }
 
-      try {
-        await RequestModal()
-      } catch (error) {
-        console.error(error)
-        window.alert("The bottle was added to the case, but the case could not be opened. Please refresh the page.")
-      }
+      sessionStorage.setItem('appToast', JSON.stringify({ message: 'Bottle added to the pick list.', type: 'success' }))
+      window.location.reload()
     }
+
+    document.addEventListener('DOMContentLoaded', function () {
+      const savedToast = sessionStorage.getItem('appToast');
+      if (!savedToast) return;
+      sessionStorage.removeItem('appToast');
+      try {
+        const toast = JSON.parse(savedToast);
+        showToast(toast.message, toast.type);
+      } catch (error) {
+        console.error(error);
+      }
+    });
 
   </script>
 

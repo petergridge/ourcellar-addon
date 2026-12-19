@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
-
+{% load help_tags %}
+{% load django_bootstrap5 %}
 
 {% block content %}
 
@@ -8,27 +9,17 @@
   {% navbar request.user 'cellar' %}
 </div>
 
-<br>
-<div class="container"> 
+<div class="container app-content">
     {{ form.media.css }}
-
-    <h3>{% if form.instance.pk %}Update{% else %}Create Product{% endif %} {{form.instance.name}}</h3>
-    <form method="POST">
+    <div class="page-header"><h1>{% if form.instance.pk %}Edit product{% else %}Add product{% endif %}</h1></div>
+    <form method="POST" class="form-panel">
         {% csrf_token %}
-        {% for field in form %}
-        <div class="fieldWrapper">
-            {{ field.errors }}
-            {{ field.label_tag }} {{ field }}
-            {% if field.help_text %}
-            <p class="help">{{ field.help_text|safe }}</p>
-            {% endif %}
+        {% bootstrap_form form layout="horizontal" %}
+        <div class="form-actions">
+            <button class="btn btn-primary btn-sm" type="submit">Save product</button>
+            <a class="btn btn-outline-secondary btn-sm" href="{% url 'cellar:product-list' %}">Cancel</a>
         </div>
-        {% endfor %}    
-        <br>
-        <input class="btn btn-outline-primary btn-sm" type="submit" value="Submit">
-        <a class="btn btn-outline-primary btn-sm" href="{% url 'cellar:product-list' %}" >Cancel</a>
     </form>
     {{ form.media.js }}
-
 </div>
 {% endblock content %}

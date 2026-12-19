@@ -1,8 +1,8 @@
-<li class="nav-item dropdown">
-    <a class="nav-link dropdown-toggle" href="#" id="navbarDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
-        Account
+<li class="nav-item dropdown ms-lg-auto">
+    <a class="nav-link dropdown-toggle" href="#" id="legacyAccountDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+        <i class="bi bi-person-circle me-1" aria-hidden="true"></i>{{ request.user.get_username }}
     </a>
-    <ul class="dropdown-menu" aria-labelledby="navbarDropdown">
+    <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="legacyAccountDropdown">
     <li class="nav-item">
         <a class="dropdown-item" href="#" 
             onClick="document.getElementById('logoutform').submit()">

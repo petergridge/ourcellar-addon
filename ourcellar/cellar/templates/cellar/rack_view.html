@@ -20,8 +20,9 @@
 <form action="" method="post" autocomplete="off" id="submit" name="submit">
     <!-- Security token -->
     {% csrf_token %}
-<div class="container">
-<h3>View Rack   {{ mode }}</h3>
+<div class="container app-content">
+    <div class="page-header"><h1>Rack {{ mode }}</h1></div>
+    <div class="rack-workspace">
     <table class="rack">
     <tbody>
         {% for cell in cells %} 
@@ -109,6 +110,7 @@
         </tr>
     </tbody>
     </table>
+    </div>
 </div>
 
 <input type="hidden" name="mode"  id="mode">

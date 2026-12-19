@@ -16,14 +16,18 @@
   {% navbar request.user 'cellar' %}
 </div>
 
-    <div class="container">
-
-        <h4>Pick list</h4>
-        {% render_table request1 %}
-
-        <h4>Bottles</h4>
-        {% render_table inventory2 %}
-
+    <div class="container app-content">
+        <div class="page-header">
+            <h1>Pick list</h1>
+        </div>
+        <section class="mb-4">
+            <h2 class="h5 mb-2">Details</h2>
+            <div class="table-frame">{% render_table request1 %}</div>
+        </section>
+        <section>
+            <h2 class="h5 mb-2">Bottles</h2>
+            <div class="table-frame">{% render_table inventory2 %}</div>
+        </section>
    </div>
 {% endblock content%}
 

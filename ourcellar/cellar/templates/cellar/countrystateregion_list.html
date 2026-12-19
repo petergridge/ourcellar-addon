@@ -16,8 +16,8 @@
   {# navbar user namespace #}
   {% navbar request.user 'cellar' %}
 </div>
-<div class="container">
-    <div style= "display: flex; justify-content: space-between; align-items: center" class="d-flex">
+<div class="container app-content">
+    <div class="page-header">
       <ul class="nav nav-tabs">
         <li class="nav-item">
           <a class="nav-link " aria-current="Products" href="{% url 'cellar:product-list' %}">Products</a>
@@ -30,16 +30,19 @@
         </li>
       </ul>
         {% if can_manage_cellar %}
-        <ul class="nav nav-pills nav-fill">
-          <li class="nav-item">
-            <a class="btn btn-sm btn-outline-primary" aria-current="page" href="{% url 'cellar:csr-add' %}">Add</a>
-          </li>
-        </ul>
+          <a class="btn btn-sm btn-primary" href="{% url 'cellar:csr-add' %}"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add region</a>
         {% endif %}
     </div>
-    <div class="border border-3 rounded">
-    {% if table %}
+    <div class="table-frame">
+    {% if table.rows %}
         {% render_table table %}
+    {% else %}
+        <div class="empty-state">
+            <i class="bi bi-geo-alt" aria-hidden="true"></i>
+            <h2>No regions yet</h2>
+            <p>Add wine regions to make product origins easier to compare.</p>
+            {% if can_manage_cellar %}<a class="btn btn-primary btn-sm" href="{% url 'cellar:csr-add' %}">Add region</a>{% endif %}
+        </div>
     {% endif %}
     </div>
 </div>

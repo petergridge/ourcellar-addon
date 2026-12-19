@@ -16,10 +16,12 @@
   {% navbar request.user 'cellar' %}
 </div>
 
-<div class="container">
-    <h4>Product Allocation</h4>
-    <a class="btn btn-outline-primary btn-sm mb-2" href="{% url 'cellar:product-list' %}">Products</a>
-    <div class="btn-group btn-group-sm mb-2" role="group" aria-label="Rack action">
+<div class="container app-content">
+    <div class="page-header">
+        <h1>Product allocation</h1>
+        <a class="btn btn-outline-secondary btn-sm" href="{% url 'cellar:product-list' %}">Back to products</a>
+    </div>
+    <div class="btn-group btn-group-sm mb-3" role="group" aria-label="Rack action">
         <a class="btn {% if request.GET.mode != 'unrack' %}btn-primary{% else %}btn-outline-primary{% endif %}"
            href="{% url 'cellar:rack-productview' product.pk %}?mode=allocate"{% if request.GET.mode != 'unrack' %} aria-current="page"{% endif %}>Allocate</a>
         <a class="btn {% if request.GET.mode == 'unrack' %}btn-primary{% else %}btn-outline-primary{% endif %}"
@@ -27,10 +29,10 @@
     </div>
 </div>
 
-<div class="container">
+<div class="container app-content pt-0">
 
-    <div style= "display: flex; justify-content: space-between; align-items: center" class="d-flex">
-        <div>
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+        <div class="rack-selector">
             <ul class="nav nav-tabs">
             {% for i in request.session.racks %}
                 {% if i.pk == request.session.rack %}
@@ -59,6 +61,7 @@
 
     </div>
     <div id="rack-message" class="alert alert-warning d-none" role="status"></div>
+    <div class="rack-workspace">
     <table class="rack">
 
 
@@ -114,6 +117,7 @@
         {% endfor %}   
     </tbody>
     </table>
+    </div>
 </div>
 
 {% endblock content %}

@@ -35,11 +35,13 @@
   {% navbar request.user 'cellar' %}
 </div>
 
-<div class="container">
-  <h4>Configure Rack</h4>
+<div class="container app-content">
+  <div class="page-header">
+    <h1>Configure rack</h1>
+  </div>
 </div>
 
-<form  method="POST" autocomplete="off" id="submit" name="submit">
+<form method="POST" autocomplete="off" id="submit" name="submit">
     <!-- Security token -->
     {% csrf_token %}
     <div class="container">
@@ -81,20 +83,20 @@
           </ul>
         </div> -->
 
-        <div class="container border border-1 rounded">
+        <div class="rack-workspace">
 
-            <div class="d-flex flex-wrap align-items-center gap-2 my-2">
-            <span>New cells</span>
+            <div class="page-toolbar mb-3">
+            <span class="fw-semibold text-body-secondary">New cell capacity</span>
             <div class="btn-group btn-group-sm" role="group" aria-label="New cell capacity">
                 <input type="radio" class="btn-check" name="new_capacity" id="new-capacity-1" value="1" {% if new_capacity == 1 %}checked{% endif %}>
                 <label class="btn btn-outline-primary" for="new-capacity-1">1 bottle</label>
                 <input type="radio" class="btn-check" name="new_capacity" id="new-capacity-2" value="2" {% if new_capacity == 2 %}checked{% endif %}>
                 <label class="btn btn-outline-primary" for="new-capacity-2">2 bottles</label>
             </div>
-            <button type="button" class="btn btn-outline-success btn-sm" onclick="PostAction('ar', '')">+Row</button>
-            <button type="button" class="btn btn-outline-danger btn-sm" onclick="PostAction('dr', '')" {% if not can_remove_row %}disabled{% endif %}>-Row</button>
-            <button type="button" class="btn btn-outline-success btn-sm" onclick="PostAction('ac', '')">+Column</button>
-            <button type="button" class="btn btn-outline-danger btn-sm" onclick="PostAction('dc', '')" {% if not can_remove_column %}disabled{% endif %}>-Column</button>
+            <button type="button" class="btn btn-outline-primary btn-sm" onclick="PostAction('ar', '')"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add row</button>
+            <button type="button" class="btn btn-outline-danger btn-sm" onclick="PostAction('dr', '')" {% if not can_remove_row %}disabled{% endif %}><i class="bi bi-dash-lg me-1" aria-hidden="true"></i>Remove row</button>
+            <button type="button" class="btn btn-outline-primary btn-sm" onclick="PostAction('ac', '')"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add column</button>
+            <button type="button" class="btn btn-outline-danger btn-sm" onclick="PostAction('dc', '')" {% if not can_remove_column %}disabled{% endif %}><i class="bi bi-dash-lg me-1" aria-hidden="true"></i>Remove column</button>
             </div>
 
             <table class="rack rounded">

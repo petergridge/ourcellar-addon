@@ -17,13 +17,22 @@
   {% navbar request.user 'cellar' %}
 </div>
 
-<div class="container">
-    <div style= "display: flex; justify-content: space-between; align-items: center" class="d-flex">
-        <h3>Purchases</h3>
+<div class="container app-content">
+    <div class="page-header">
+        <h1>Purchases</h1>
     </div>
-    {% if table %}
-        {% render_table table %}
-    {% endif %}
+    <div class="table-frame">
+        {% if table.rows %}
+            {% render_table table %}
+        {% else %}
+            <div class="empty-state">
+                <i class="bi bi-receipt" aria-hidden="true"></i>
+                <h2>No purchases yet</h2>
+                <p>Add inventory from a product’s actions menu.</p>
+                <a class="btn btn-primary btn-sm" href="{% url 'cellar:product-list' %}">Browse products</a>
+            </div>
+        {% endif %}
+    </div>
 </div>
 
 <!-- Modal -->

@@ -11,22 +11,23 @@
 
 {% block content %}
 <div class="container">
-  {# navbar user namespace #}
-  {# navbar request.user 'cellar' #}
+  {% navbar request.user 'cellar' %}
 </div>
 
-<div class="container"> 
+<div class="container app-content">
     {{ form.media.css }}
 
-    <h3>{% if form.instance.pk %}Update{% else %}Create Product{% endif %} {{form.instance.name}}</h3>
-    <form method="POST" class="form">
+    <div class="page-header">
+        <h1>{% if form.instance.pk %}Edit product{% else %}Add product{% endif %}</h1>
+    </div>
+    <form method="POST" class="form-panel">
         {% csrf_token %}
         {% bootstrap_form form layout="horizontal" %}
-
-        <input class="btn btn-outline-primary btn-sm" type="submit" value="Submit">
-        <a class="btn btn-outline-primary btn-sm" href="{% url 'cellar:product-list' %}" >Cancel</a>
+        <div class="form-actions">
+            <button class="btn btn-primary btn-sm" type="submit"><i class="bi bi-check-lg me-1" aria-hidden="true"></i>Save product</button>
+            <a class="btn btn-outline-secondary btn-sm" href="{% url 'cellar:product-list' %}">Cancel</a>
+        </div>
     </form>
     {{ form.media.js }}
-
 </div>
 {% endblock content %}

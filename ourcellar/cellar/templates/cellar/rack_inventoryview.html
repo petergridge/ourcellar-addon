@@ -17,10 +17,10 @@
   {% navbar request.user 'cellar' %}
 </div>
 
-<div class="container">
-  <h4>View Rack</h4>
-</div>
-<div class="container">
+<div class="container app-content">
+  <div class="page-header">
+    <h1>Rack inventory</h1>
+  </div>
     <form method="get" class="d-flex gap-2 my-3" role="search">
         <label class="visually-hidden" for="inventory-search">Search inventory</label>
         <input id="inventory-search" class="form-control" type="search" name="ex"
@@ -35,11 +35,11 @@
 
     <!-- Security token -->
     {% csrf_token %}
-<div class="container">
+<div class="container app-content pt-0">
 
-    <div style= "display: flex; justify-content: space-between; align-items: center" class="d-flex">
-        <div>
-            <ul class="nav nav-tabs">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+        <div class="rack-selector">
+            <ul class="nav nav-tabs flex-nowrap">
             {% for i in request.session.racks %}
                 {% if i.pk == request.session.rack %}
                     <li class="nav-item">
@@ -54,9 +54,9 @@
             </ul>
         </div>
         {% if requests|length > 0 %}
-        <div class="row mb-3">
-            <label for="RequestSelect">Pick lists</label>
-            <select class="form-control" id="RequestSelect" onchange="Pick(this.value)">
+        <div class="d-flex align-items-center gap-2">
+            <label class="fw-semibold text-body-secondary" for="RequestSelect">Pick list</label>
+            <select class="form-select form-select-sm" id="RequestSelect" onchange="Pick(this.value)">
               <option>-----</option>
               {% for request in requests %}
               <option value="{{ request.request }}">Pick list {{ request.request }}</option>
@@ -66,7 +66,7 @@
         {% endif %}
     </div>
 
-    <div>
+    <div class="rack-workspace">
     <table class="rack">
         <tbody>
             {% for cell in cells %} 

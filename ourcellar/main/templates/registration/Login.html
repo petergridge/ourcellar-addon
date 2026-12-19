@@ -5,14 +5,17 @@
 {% block title %}Login{% endblock %}
 
 {% block content %}
-<div class="container">
-
-  <h2>Log In</h2>
-  <form method="post">
-    {% csrf_token %}
-    {{ form }}
-    <button class="btn btn-outline-primary btn-sm" type="submit">Log In</button>
-  </form>
-
+<div class="container auth-page">
+  <section class="auth-panel">
+    <h1>Sign in to HA Cellar</h1>
+    <form method="post">
+      {% csrf_token %}
+      {% bootstrap_form form %}
+      <button class="btn btn-primary w-100" type="submit">Sign in</button>
+    </form>
+    <div class="text-center mt-3">
+      <a href="{% url 'password_reset' %}">Forgot password?</a>
+    </div>
+  </section>
 </div>
 {% endblock %}

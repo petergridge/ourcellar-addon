@@ -31,10 +31,10 @@
   </div>
   {% if record.instock > 0 %}
   <form class="product-reserve-form mt-3" data-product-id="{{ record.id }}" data-user-id="{{ request.user.id }}">
-    <label class="form-label" for="reserve-volume">Reserve bottles</label>
+    <label class="form-label" for="reserve-volume">Bottles to add to pick list</label>
     <div class="input-group input-group-sm">
       <input id="reserve-volume" class="form-control" type="number" name="volume" min="1" max="{{ record.instock }}" value="1" required>
-      <button type="submit" class="btn btn-outline-primary">Reserve</button>
+      <button type="submit" class="btn btn-outline-primary">Add</button>
     </div>
   </form>
   {% endif %}

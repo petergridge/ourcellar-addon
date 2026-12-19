@@ -16,18 +16,26 @@
   {% navbar request.user 'cellar' %}
 </div>
 
-    <div class="container">
-        <div style= "display: flex; justify-content: space-between; align-items: center" class="d-flex">
-            <h3>Pick lists</h3>
-            <div>
-                <a href="{% url 'cellar:request-list-reserved' %}">To pick</a> 
-                /
-                <a href="{% url 'cellar:request-list-all' %}">All</a> 
+    <div class="container app-content">
+        <div class="page-header">
+            <h1>Pick lists</h1>
+            <div class="btn-group btn-group-sm" role="group" aria-label="Pick list filter">
+                <a class="btn btn-outline-primary{% if request.resolver_match.url_name != 'request-list-all' %} active{% endif %}" href="{% url 'cellar:request-list-reserved' %}">To pick</a>
+                <a class="btn btn-outline-primary{% if request.resolver_match.url_name == 'request-list-all' %} active{% endif %}" href="{% url 'cellar:request-list-all' %}">All</a>
             </div>
         </div>
-        {% if table %}
-            {% render_table table %}
-        {% endif %}
+        <div class="table-frame">
+            {% if table.rows %}
+                {% render_table table %}
+            {% else %}
+                <div class="empty-state">
+                    <i class="bi bi-list-check" aria-hidden="true"></i>
+                    <h2>No pick lists</h2>
+                    <p>Reserve bottles from Products to create an active pick list.</p>
+                    <a class="btn btn-primary btn-sm" href="{% url 'cellar:product-list' %}">Browse products</a>
+                </div>
+            {% endif %}
+        </div>
     </div>
 
 <!-- Modal -->

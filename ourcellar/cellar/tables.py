@@ -3,9 +3,6 @@ from django.urls import reverse
 from django.utils.html import format_html
 # from django.urls import reverse_lazy, reverse,NoReverseMatch
 import django_tables2 as tables
-from django_tables2_column_shifter.tables import (
-    ColumnShiftTableBootstrap5Responsive, ColumnShiftTableBootstrap5 # If you use bootstrap5
-)
 
 class CellarTable(tables.Table):
     name = tables.Column(linkify=True)
@@ -89,19 +86,13 @@ class CSRTable(tables.Table):
         attrs = {"class":"table table-striped"}
 
 
-#class ProductTableShifter(ColumnShiftTableBootstrap5):
-class ProductTableShifter(ColumnShiftTableBootstrap5Responsive):
-#class ProductTableShifter(tables.Table):
-
-    column_excluded = ['name', 'year', 'request','actions']
-
-    #id       = tables.Column(attrs={"th":{"class":"d-none"},"td":{"class":"d-none"}})
+class ProductTableShifter(tables.Table):
     name      = tables.Column(linkify=True)
     year      = tables.Column()
     vinyard   = tables.Column()
-    csr       = tables.Column()
+    csr       = tables.Column(verbose_name='Region')
     style     = tables.Column()
-    instock   = tables.Column()
+    instock   = tables.Column(verbose_name='In stock')
     unracked  = tables.Column()
     reserved  = tables.Column()
     #producer_url = tables.TemplateColumn('<a href="{{record.producer_url}}" target="_blank">{{record.producer_url}}</a>')
@@ -114,7 +105,15 @@ class ProductTableShifter(ColumnShiftTableBootstrap5Responsive):
 
     class Meta:
         model  = models.Product
-        attrs = {"class":"table table-striped"}
+        fields = (
+            'name', 'year', 'style', 'vinyard', 'csr', 'current_value',
+            'instock', 'unracked', 'reserved', 'actions',
+        )
+        sequence = (
+            'name', 'year', 'style', 'vinyard', 'csr', 'current_value',
+            'instock', 'unracked', 'reserved', 'actions',
+        )
+        attrs = {"class":"table table-hover"}
 
 class PurchaseTable(tables.Table):
     #name = tables.Column(linkify=True)

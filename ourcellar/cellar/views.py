@@ -1130,7 +1130,7 @@ class RequestListView(LoginRequiredMixin,UserPassesTestMixin,django_tables2.Sing
         )
         show_all = self.kwargs.get('requests') == 'all' or self.request.resolver_match.url_name == 'request-list-all'
         if not show_all:
-            qs = qs.filter(reserved__gt=0)
+            qs = qs.filter(active=True, reserved__gt=0)
         return qs
 
 @login_required(login_url='/')
@@ -1160,17 +1160,67 @@ def RequestUpdateView(request,pk):
     )
 
 
+def close_pick_list_if_complete(pick_list):
+    if not pick_list.inventory_request.filter(status=models.Inventory.RESERVED).exists():
+        models.Request.objects.filter(pk=pick_list.pk).update(active=False)
+
+
+@login_required(login_url='/')
+@transaction.atomic
 def RequestProductView(request,pk):
-    volume = 1
     is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
-    data = json.load(request)
-    payload = data.get('payload')
-    volume = payload['volume']
-    if is_ajax:
-        update_cart(request,pk,volume)
-        return JsonResponse({'status': 'OK'})
-    else:
+    if request.method != 'POST' or not is_ajax:
         return HttpResponseBadRequest('Invalid request')
+
+    try:
+        payload = json.load(request).get('payload', {})
+        volume = int(payload.get('volume', 1))
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return JsonResponse({'status': 'ERROR', 'message': 'Invalid bottle quantity.'}, status=400)
+    if volume < 1:
+        return JsonResponse({'status': 'ERROR', 'message': 'Choose at least one bottle.'}, status=400)
+
+    cellar = get_object_or_404(models.Cellar, pk=request.session.get('cellar'))
+    product = get_object_or_404(models.Product, pk=pk, cellar=cellar)
+    bottles = list(models.Inventory.objects.select_for_update().filter(
+        cellar=cellar,
+        product=product,
+        status=models.Inventory.INSTOCK,
+    ).filter(
+        Q(location_inventory__rack__active=True)
+        | Q(location_inventory2__rack__active=True)
+    ).distinct().order_by('pk')[:volume])
+    if len(bottles) != volume:
+        return JsonResponse(
+            {'status': 'ERROR', 'message': 'Not enough bottles are available.'},
+            status=409,
+        )
+
+    pick_list = models.Request.objects.filter(
+        cellar=cellar,
+        active=True,
+        inventory_request__status=models.Inventory.RESERVED,
+    ).distinct().order_by('pk').first()
+    if pick_list is None:
+        pick_list = models.Request.objects.create(cellar=cellar, active=True)
+    else:
+        models.Request.objects.filter(pk=pick_list.pk).update(active=True)
+
+    for bottle in bottles:
+        location = models.Location.objects.filter(
+            Q(inventory=bottle) | Q(inventory2=bottle),
+            rack__active=True,
+        ).first()
+        bottle.status = models.Inventory.RESERVED
+        bottle.request = pick_list
+        bottle.save(update_fields=['status', 'request'])
+        models.RequestInventory.objects.create(
+            request=pick_list,
+            location=location,
+            inventory=bottle,
+        )
+
+    return JsonResponse({'status': 'OK', 'request_id': pick_list.pk})
 
 
 def update_cart(request,product_pk,volume):
@@ -1295,6 +1345,7 @@ def RequestInventoryReturnView(request,pk):
     
     inv.save()
     newinv.save()
+    close_pick_list_if_complete(models.Request.objects.get(pk=request_pk))
 
     return redirect(reverse('cellar:request',args=[request_pk]))
 
@@ -1307,6 +1358,7 @@ def RequestInventoryPickView(request,pk):
     inv.status = 'S' #supplied
     inv.location = None
     inv.save()
+    close_pick_list_if_complete(models.Request.objects.get(pk=request_pk))
     return redirect(reverse('cellar:request-update',args=[request_pk]))
 
 @login_required(login_url='/')
@@ -1689,6 +1741,8 @@ def AJAXTogglePick(request, pk):
         setattr(location, inventory_field, None)
         location.save(update_fields=[inventory_field])
         models.InventoryLocation.objects.filter(inventory=inventory).delete()
+        if inventory.request_id is not None:
+            close_pick_list_if_complete(inventory.request)
 
     reserved_count = models.Inventory.objects.filter(cellar=cellar, status=models.Inventory.RESERVED).count()
     return JsonResponse({'status': 'OK', 'badgereserved': reserved_count})

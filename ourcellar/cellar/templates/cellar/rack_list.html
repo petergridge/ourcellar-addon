@@ -17,17 +17,26 @@
   {% navbar request.user 'cellar' %}
 </div>
 
-<div class="container">
-    <div style= "display: flex; justify-content: space-between; align-items: center" class="d-flex">
-        <h3> Racks</h3>
+<div class="container app-content">
+    <div class="page-header">
+        <h1>Racks</h1>
         {% if can_manage_cellar %}
-        <a href="{% url 'cellar:rack-add' %}">Add new Rack</a>
+        <a class="btn btn-sm btn-primary" href="{% url 'cellar:rack-add' %}"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add rack</a>
         {% endif %}
     </div>
 
-    {% if table %}
-        {% render_table table %}
-    {% endif %}
+    <div class="table-frame">
+        {% if table.rows %}
+            {% render_table table %}
+        {% else %}
+            <div class="empty-state">
+                <i class="bi bi-grid-3x3-gap" aria-hidden="true"></i>
+                <h2>No racks yet</h2>
+                <p>Create a rack to place and pick bottles.</p>
+                {% if can_manage_cellar %}<a class="btn btn-primary btn-sm" href="{% url 'cellar:rack-add' %}">Add rack</a>{% endif %}
+            </div>
+        {% endif %}
+    </div>
 </div>
 
 <!-- Modal -->

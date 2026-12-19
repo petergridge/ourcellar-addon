@@ -27,10 +27,27 @@ def is_there_children(parent,p_role):
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils.html import format_html, mark_safe
-@register.inclusion_tag(f'{app_name}/html_tag.html')
 
-def navbar(p_user, p_namespace, p_menu=None):
+
+def nav_item_is_active(route_name, path):
+    route_groups = {
+        'rack-list': '/rack/',
+        'product-list': ('/product/', '/purchase/', '/style/', '/csr/'),
+        'purchase-list': '/purchase/',
+        'request-list': '/request/',
+        'rack-inventoryview': '/inventory/',
+    }
+    prefixes = route_groups.get(route_name.removeprefix('cellar:'), ())
+    if isinstance(prefixes, str):
+        prefixes = (prefixes,)
+    return any(prefix in path for prefix in prefixes)
+
+
+@register.inclusion_tag(f'{app_name}/html_tag.html', takes_context=True)
+def navbar(context, p_user, p_namespace, p_menu=None):
     '''tag to add a navbar only giving access items if access is allowed to the target url'''
+    request = context.get('request')
+    current_path = request.path if request else ''
     p_role = None
     active_role = None
     if p_menu:
@@ -46,15 +63,15 @@ def navbar(p_user, p_namespace, p_menu=None):
     html_chunks = []
     
     html_chunks.append(format_html(
-        '<nav class="navbar navbar-expand-lg navbar-light bg-light">'
-        '<div class="container-fluid">'
+        '<nav class="navbar navbar-expand-lg app-navbar">'
+        '<div class="container-fluid px-0">'
         '<a class="navbar-brand" href="{}">{}</a>'
-        '<button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarSupportedContent" '
-        'aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">'
+        '<button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#appNavbar" '
+        'aria-controls="appNavbar" aria-expanded="false" aria-label="Toggle navigation">'
         '<span class="navbar-toggler-icon"></span>'
         '</button>'
-        '<div class="collapse navbar-collapse" id="navbarSupportedContent">'
-        '<ul class="navbar-nav me-auto mb-2 mb-lg-0">',
+        '<div class="collapse navbar-collapse" id="appNavbar">'
+        '<ul class="navbar-nav app-primary-nav me-auto">',
         target, menu.brand
     ))
 
@@ -93,10 +110,12 @@ def navbar(p_user, p_namespace, p_menu=None):
             if len(children) > 0:
                 html_chunks.append(format_html(
                     '<li class="nav-item dropdown">'
-                    '<a class="nav-link dropdown-toggle" href="#" id="navbarDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">{}</a>'
-                    '<ul class="dropdown-menu" aria-labelledby="navbarDropdown">{}</ul>'
+                    '<a class="nav-link dropdown-toggle" href="#" id="appMenu{}" role="button" data-bs-toggle="dropdown" aria-expanded="false">{}</a>'
+                    '<ul class="dropdown-menu" aria-labelledby="appMenu{}">{}</ul>'
                     '</li>',
-                    item.name, 
+                    item.pk,
+                    item.name,
+                    item.pk,
                     mark_safe(children)
                 ))
         elif has_access(item.function, p_role):
@@ -105,11 +124,15 @@ def navbar(p_user, p_namespace, p_menu=None):
                 route_name = f'{p_namespace}:{route_name}'
             item_target = reverse(route_name)
             label = 'Pick lists' if route_name == 'cellar:request-list' and item.name == 'Requests' else item.name
+            active = nav_item_is_active(route_name, current_path)
             html_chunks.append(format_html(
                 '<li class="nav-item">'
-                '<a class="nav-link" href="{}">{}</a>'
+                '<a class="nav-link{}" href="{}"{}>{}</a>'
                 '</li>',
-                item_target, label
+                ' active' if active else '',
+                item_target,
+                mark_safe(' aria-current="page"') if active else '',
+                label,
             ))
 
     if (
@@ -134,8 +157,8 @@ def navbar(p_user, p_namespace, p_menu=None):
         if len(userroles) > 1:
             html_chunks.append(format_html(
                 '<li class="nav-item dropdown">'
-                '<a class="nav-link dropdown-toggle" href="#" id="navbarDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">Access: {}</a>'
-                '<ul class="dropdown-menu" aria-labelledby="navbarDropdown">',
+                '<a class="nav-link dropdown-toggle" href="#" id="appAccessDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">Access: {}</a>'
+                '<ul class="dropdown-menu" aria-labelledby="appAccessDropdown">',
                 active_role.name if active_role else "Access"
             ))
 
@@ -154,7 +177,24 @@ def navbar(p_user, p_namespace, p_menu=None):
                         role_target, role.role.name
                     ))
                     
-            html_chunks.append(mark_safe('</ul></li>'))          
+            html_chunks.append(mark_safe('</ul></li>'))
+
+    if p_user and p_user.is_authenticated:
+        csrf_token = get_token(request) if request else ''
+        html_chunks.append(format_html(
+            '<li class="nav-item dropdown ms-lg-auto app-account-menu">'
+            '<a class="nav-link dropdown-toggle" href="#" id="appAccountDropdown" role="button" '
+            'data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-person-circle me-1" aria-hidden="true"></i>{}</a>'
+            '<ul class="dropdown-menu dropdown-menu-end" aria-labelledby="appAccountDropdown">'
+            '<li><a class="dropdown-item" href="{}"><i class="bi bi-key me-2" aria-hidden="true"></i>Change password</a></li>'
+            '<li><form method="post" action="{}"><input type="hidden" name="csrfmiddlewaretoken" value="{}">'
+            '<button type="submit" class="dropdown-item"><i class="bi bi-box-arrow-right me-2" aria-hidden="true"></i>Sign out</button></form></li>'
+            '</ul></li>',
+            p_user.get_username(),
+            reverse('password_change'),
+            reverse('logout'),
+            csrf_token,
+        ))
 
     html_chunks.append(mark_safe('</ul></div></div></nav>'))
 

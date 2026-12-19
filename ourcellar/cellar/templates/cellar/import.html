@@ -4,23 +4,19 @@
 {% endblock navbar %}
 {% block content %}
 
-<div class="container">
-  <br>
-  <h3>Upload Product definitions</h3>
-  <br>
-  <div class="border border-3 rounded">
-  <h4>Optionally create inventory ready to be allocated to rack cells</h4>
-  <a>
-  Rows will be updated if a matching record is identified or created if not found<br>
-  Use the export feature to obtain the file definition<br>
-  Add a column 'stock' to include the number of inventory records to create when processing the upload
-</a>
+<div class="container app-content">
+  <div class="page-header"><h1>Import products</h1></div>
+  <div class="form-panel">
+    <p class="text-body-secondary">Upload an exported product CSV. Existing matches are updated and new products are created. Add a <code>stock</code> column to create inventory records.</p>
+    <form method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+      <label class="form-label" for="product-import-file">Product CSV</label>
+      <input class="form-control" id="product-import-file" type="file" name="myfile" accept=".csv,text/csv" required>
+      <div class="form-actions">
+        <button class="btn btn-primary btn-sm" type="submit"><i class="bi bi-upload me-1" aria-hidden="true"></i>Import products</button>
+        <a class="btn btn-outline-secondary btn-sm" href="{% url 'cellar:product-list' %}">Cancel</a>
+      </div>
+    </form>
   </div>
-  <br><br>
-  <form method="post" enctype="multipart/form-data">
-    {% csrf_token %}
-    <input type="file" name="myfile">
-    <button type="submit">Upload</button>
-  </form>
 </div>
 {% endblock %}
