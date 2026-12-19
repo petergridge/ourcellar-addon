@@ -81,7 +81,8 @@ Adding bottles from Products reserves them immediately on the current active
 pick list. A new list is created when no active list exists, and a list closes
 when all of its bottles have been picked or declined. Read Only users can browse
 Products and Inventory and add available bottles to a pick list; management,
-editing, un-racking, and archive actions remain unavailable.
+editing, un-racking, and archive actions remain unavailable. Full Access and
+Admin users can either pick a bottle immediately or add it to a pick list.
 
 The sidebar uses Home Assistant ingress. Port 8000 is also available on the
 local network; do not expose it directly to the internet.

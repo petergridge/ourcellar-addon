@@ -152,7 +152,8 @@
 
 {% endblock content %}
 {% block script %}
-<script> 
+<script>
+    const canPick = {{ can_manage_cellar|yesno:"true,false" }};
 
     async function Info(cell,user,request_enabled) {
         const url = `cellar/info/${cell}/`;
@@ -202,13 +203,25 @@
             details.append(summary);
             row.append(details);
             if (item.reserved === "In Stock") {
+                const actions = document.createElement("div");
+                actions.className = "d-flex flex-wrap gap-2 flex-shrink-0";
                 const reserveButton = document.createElement("button");
                 reserveButton.type = "button";
-                reserveButton.className = "btn btn-outline-primary btn-sm flex-shrink-0";
+                reserveButton.className = "btn btn-outline-primary btn-sm";
                 reserveButton.textContent = "Add to pick list";
                 reserveButton.setAttribute("aria-label", `Add ${item.name}, slot ${item.slot}, to pick list`);
                 reserveButton.addEventListener("click", () => Reserve(cell, item.slot));
-                row.append(reserveButton);
+                actions.append(reserveButton);
+                if (canPick) {
+                    const pickButton = document.createElement("button");
+                    pickButton.type = "button";
+                    pickButton.className = "btn btn-primary btn-sm";
+                    pickButton.textContent = "Pick";
+                    pickButton.setAttribute("aria-label", `Pick ${item.name}, slot ${item.slot}`);
+                    pickButton.addEventListener("click", () => PickBottle(cell, user, item.slot));
+                    actions.append(pickButton);
+                }
+                row.append(actions);
             }
             modalHeader.append(row);
         }
@@ -240,6 +253,34 @@
             .map((item) => [item.name, item.country, item.state, item.region]);
         renderDetailsTable("csr", ["Product", "Country", "State", "Region"], regionRows);
 
+    }
+
+    async function PickBottle(cell, user, slot) {
+        try {
+            const response = await fetch(`cellar/pick/${cell}/`, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-Requested-With": "XMLHttpRequest",
+                    "X-CSRFToken": getCookie('csrftoken'),
+                },
+                body: JSON.stringify({payload: {user: user, slot: slot}})
+            });
+            const data = await response.json();
+            if (!response.ok || data.status !== 'OK') {
+                throw new Error(data.message || 'The bottle could not be picked.');
+            }
+            sessionStorage.setItem('appToast', JSON.stringify({
+                message: 'Bottle picked and supplied.',
+                type: 'success',
+            }));
+            document.getElementById('closebtn').click();
+            window.location.reload();
+        } catch (error) {
+            console.error(error);
+            showToast(error.message || 'The bottle could not be picked.', 'danger');
+        }
     }
 
     async function Reserve(cell, slot) {

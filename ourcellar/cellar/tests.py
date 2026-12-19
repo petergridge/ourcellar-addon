@@ -1537,6 +1537,8 @@ class DefaultCellarBootstrapTests(TestCase):
 		)
 		self.assertEqual(second_slot_response.json()["items"][0]["slot"], 2)
 		self.assertContains(rack_page, 'reserveButton.addEventListener("click", () => Reserve(cell, item.slot));')
+		self.assertContains(rack_page, 'pickButton.textContent = "Pick"')
+		self.assertContains(rack_page, 'pickButton.addEventListener("click", () => PickBottle(cell, user, item.slot));')
 		self.assertNotContains(rack_page, "Reserve ' + item.name")
 
 	def test_reservation_add_with_csrf(self):
@@ -1871,7 +1873,7 @@ class DefaultCellarBootstrapTests(TestCase):
 		inventory_page = self.client.get("/cellar/inventory/list/")
 		self.assertEqual(inventory_page.status_code, 200)
 		self.assertContains(inventory_page, 'reserveButton.textContent = "Add to pick list"')
-		self.assertNotContains(inventory_page, 'pickButton.textContent = "Pick"')
+		self.assertContains(inventory_page, "const canPick = false;")
 
 		reserve_response = self.client.post(
 			f"/cellar/inventory/reserve/{location.pk}/",
@@ -1959,8 +1961,15 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertEqual(cellar_list_response.status_code, 200)
 		self.assertContains(cellar_list_response, "Access: Read Only")
 		self.assertEqual(self.client.post("/cellar/configuration/1/").status_code, 403)
+		inventory_page = self.client.get("/cellar/inventory/list/")
+		self.assertContains(inventory_page, 'reserveButton.textContent = "Add to pick list"')
+		self.assertContains(inventory_page, "const canPick = false;")
 
 		switch_response = self.client.get(f"/help/role/{full_role.pk}/")
+		full_inventory_page = self.client.get("/cellar/inventory/list/")
+		self.assertContains(full_inventory_page, 'reserveButton.textContent = "Add to pick list"')
+		self.assertContains(full_inventory_page, "const canPick = true;")
+		self.assertContains(full_inventory_page, 'pickButton.textContent = "Pick"')
 		self.assertEqual(switch_response.status_code, 302)
 		self.assertTrue(
 			UserRole.objects.get(user=owner, role=full_role).active
