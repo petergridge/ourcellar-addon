@@ -42,7 +42,11 @@ class CellarRoleMiddleware(MiddlewareMixin):
         "cellar:purchse-update",
         "cellar:purchase-delete",
     }
-    read_only_allowed_posts = {"cellar:cell_info"}
+    read_only_allowed_posts = {
+        "cellar:cell_info",
+        "cellar:request-update",
+        "cellar:inventory-reserve",
+    }
 
     def process_request(self, request):
         request.active_cellar_role = None

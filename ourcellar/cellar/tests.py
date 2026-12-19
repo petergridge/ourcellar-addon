@@ -1536,7 +1536,7 @@ class DefaultCellarBootstrapTests(TestCase):
 			HTTP_X_REQUESTED_WITH="XMLHttpRequest",
 		)
 		self.assertEqual(second_slot_response.json()["items"][0]["slot"], 2)
-		self.assertContains(rack_page, 'pickButton.addEventListener("click", () => Toggle(cell, user, item.slot));')
+		self.assertContains(rack_page, 'reserveButton.addEventListener("click", () => Reserve(cell, item.slot));')
 		self.assertNotContains(rack_page, "Reserve ' + item.name")
 
 	def test_reservation_add_with_csrf(self):
@@ -1839,6 +1839,70 @@ class DefaultCellarBootstrapTests(TestCase):
 			).exists()
 		)
 
+	def test_read_only_can_reserve_from_products_and_exact_inventory_slot(self):
+		owner = User.objects.create_superuser(
+			username="read-only-reserve-user",
+			email="read-only-reserve@example.com",
+			password="test-password",
+		)
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
+		style = Style.objects.create(name="Read Only Reserve Style", cellar=cellar)
+		product = Product.objects.create(cellar=cellar, name="Read Only Reserve Wine", style=style)
+		first_bottle = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.INSTOCK)
+		second_bottle = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.INSTOCK)
+		location = Location.objects.get(rack=rack, row=1, column=1)
+		location.inventory = first_bottle
+		location.inventory2 = second_bottle
+		location.save(update_fields=["inventory", "inventory2"])
+		self.client.force_login(owner)
+		read_only_role = Role.objects.get(name="Read Only", namespace="cellar")
+		self.client.get(f"/help/role/{read_only_role.pk}/")
+
+		product_page = self.client.get("/cellar/product/list/")
+		self.assertEqual(product_page.status_code, 200)
+		self.assertContains(product_page, 'class="product-reserve-form mt-3"', count=1)
+		self.assertNotContains(product_page, ">Purchase</a>")
+		self.assertNotContains(product_page, "Unrack bottles")
+		self.assertNotContains(product_page, "Copy product")
+		self.assertNotContains(product_page, "Archive Product")
+
+		inventory_page = self.client.get("/cellar/inventory/list/")
+		self.assertEqual(inventory_page.status_code, 200)
+		self.assertContains(inventory_page, 'reserveButton.textContent = "Add to pick list"')
+		self.assertNotContains(inventory_page, 'pickButton.textContent = "Pick"')
+
+		reserve_response = self.client.post(
+			f"/cellar/inventory/reserve/{location.pk}/",
+			data='{"payload": {"slot": 2}}',
+			content_type="application/json",
+			HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+		)
+		self.assertEqual(reserve_response.status_code, 200)
+		first_bottle.refresh_from_db()
+		second_bottle.refresh_from_db()
+		self.assertEqual(first_bottle.status, Inventory.INSTOCK)
+		self.assertEqual(second_bottle.status, Inventory.RESERVED)
+		pick_list = Request.objects.get(pk=reserve_response.json()["request_id"])
+		self.assertTrue(pick_list.active)
+		self.assertTrue(RequestInventory.objects.filter(
+			request=pick_list,
+			location=location,
+			inventory=second_bottle,
+		).exists())
+
+		product_reserve = self.client.post(
+			f"/cellar/request/product/{product.pk}/",
+			data='{"payload": {"volume": 1}}',
+			content_type="application/json",
+			HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+		)
+		self.assertEqual(product_reserve.status_code, 200)
+		self.assertEqual(product_reserve.json()["request_id"], pick_list.pk)
+		first_bottle.refresh_from_db()
+		self.assertEqual(first_bottle.status, Inventory.RESERVED)
+
 	def test_bootstrap_preserves_active_read_only_choice(self):
 		owner = User.objects.create_user(username="preserve-read-only")
 		create_default_cellar_and_rack(owner)
@@ -1881,10 +1945,10 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertEqual(self.client.get("/cellar/rack/add/").status_code, 403)
 		self.assertEqual(self.client.get("/cellar/request/return/1/").status_code, 403)
 		read_only_home = self.client.get("/cellar/r")
+		self.assertContains(read_only_home, 'href="/cellar/product/list/"')
 		for hidden_url in (
 			'href="/cellar/cellar/list/"',
 			'href="/cellar/rack/list/"',
-			'href="/cellar/product/list/"',
 			'href="/cellar/purchase/list/"',
 			'href="/cellar/style/list/"',
 			'href="/cellar/csr/list/"',

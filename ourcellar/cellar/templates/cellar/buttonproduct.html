@@ -1,5 +1,5 @@
 {% load help_tags %}
-{% if can_manage_cellar %}
+{% if can_manage_cellar or not archived and record.instock > 0 %}
 <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal"
   data-bs-target="#productActionsModal" data-product-id="{{ record.id }}"
   data-product-name="{{ record.name }}" data-product-year="{{ record.year }}"
@@ -8,11 +8,14 @@
 </button>
 <template id="product-actions-{{ record.id }}">
   {% if archived == True %}
+  {% if can_manage_cellar %}
   <form action="{% url 'cellar:product-restore' record.id %}" method="post">
     {% csrf_token %}
     <button type="submit" class="btn btn-outline-primary btn-sm w-100">Restore</button>
   </form>
+  {% endif %}
   {% else %}
+  {% if can_manage_cellar %}
   <div class="d-grid gap-2">
     {% a_tag 'cellar' 'purchase-add' record.id 'Purchase' 'btn btn-outline-primary btn-sm' %}
     {% if record.unracked != 0 %}
@@ -29,11 +32,12 @@
       data-bs-recordpath="{% url 'cellar:product-delete' record.id %}">Archive Product</button>
     {% endif %}
   </div>
+  {% endif %}
   {% if record.instock > 0 %}
   <form class="product-reserve-form mt-3" data-product-id="{{ record.id }}" data-user-id="{{ request.user.id }}">
-    <label class="form-label" for="reserve-volume">Bottles to add to pick list</label>
+    <label class="form-label" for="reserve-volume-{{ record.id }}">Bottles to add to pick list</label>
     <div class="input-group input-group-sm">
-      <input id="reserve-volume" class="form-control" type="number" name="volume" min="1" max="{{ record.instock }}" value="1" required>
+      <input id="reserve-volume-{{ record.id }}" class="form-control" type="number" name="volume" min="1" max="{{ record.instock }}" value="1" required>
       <button type="submit" class="btn btn-outline-primary">Add</button>
     </div>
   </form>

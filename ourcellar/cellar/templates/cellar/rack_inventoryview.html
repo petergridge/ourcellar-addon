@@ -201,14 +201,14 @@
             summary.textContent = [item.style, item.reserved].filter(Boolean).join(" | ");
             details.append(summary);
             row.append(details);
-            if ({{ can_manage_cellar|yesno:"true,false" }} && item.reserved === "In Stock") {
-                const pickButton = document.createElement("button");
-                pickButton.type = "button";
-                pickButton.className = "btn btn-warning btn-sm flex-shrink-0";
-                pickButton.textContent = "Pick";
-                pickButton.setAttribute("aria-label", `Pick ${item.name}, slot ${item.slot}`);
-                pickButton.addEventListener("click", () => Toggle(cell, user, item.slot));
-                row.append(pickButton);
+            if (item.reserved === "In Stock") {
+                const reserveButton = document.createElement("button");
+                reserveButton.type = "button";
+                reserveButton.className = "btn btn-outline-primary btn-sm flex-shrink-0";
+                reserveButton.textContent = "Add to pick list";
+                reserveButton.setAttribute("aria-label", `Add ${item.name}, slot ${item.slot}, to pick list`);
+                reserveButton.addEventListener("click", () => Reserve(cell, item.slot));
+                row.append(reserveButton);
             }
             modalHeader.append(row);
         }
@@ -242,32 +242,34 @@
 
     }
 
-     // Toggle the cell when picked directly and send AJAX call to update the DB
-    async function Toggle(cell,user,slot) {
-        const slotElement = document.getElementById(`slot-${cell}-${slot}`);
-        if (slotElement && slotElement.classList.contains('active') ) {
-
-            const url = `cellar/pick/${cell}/`;
-
+    async function Reserve(cell, slot) {
+        const url = `cellar/inventory/reserve/${cell}/`;
+        try {
             const response = await fetch(url, {
                 method: "POST",
                 credentials: "same-origin",
                 headers: {
+                    "Content-Type": "application/json",
                     "X-Requested-With": "XMLHttpRequest",
                     "X-CSRFToken": getCookie('csrftoken'),
                 },
-                body: JSON.stringify({payload: {user: user, slot: slot}})
-                })
-
-            const data = await response.json()
-            if (data['status'] == 'OK'){
-                slotElement.classList.remove('active');
-                slotElement.style = '';
-                slotElement.classList.add('unused');
+                body: JSON.stringify({payload: {slot: slot}})
+            });
+            const data = await response.json();
+            if (!response.ok || data.status !== 'OK') {
+                throw new Error(data.message || 'The bottle could not be added.');
             }
-            document.getElementById('closebtn').click()
-        } 
-    };
+            sessionStorage.setItem('appToast', JSON.stringify({
+                message: 'Bottle added to the pick list.',
+                type: 'success',
+            }));
+            document.getElementById('closebtn').click();
+            window.location.reload();
+        } catch (error) {
+            console.error(error);
+            showToast(error.message || 'The bottle could not be added.', 'danger');
+        }
+    }
 
     async function Pick(reservation) {
         window.location.assign( 'cellar/request/pick/' + reservation );

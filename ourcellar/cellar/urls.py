@@ -79,6 +79,7 @@ urlpatterns = [
     url(r'^rack/set/(?P<pk>[0-9]+)/$', views.RackSet.as_view(), name="rack-set" ),
 
     url(r'^inventory/list/$', views.RackInventoryView, name="rack-inventoryview" ),
+    url(r'^inventory/reserve/(?P<pk>[0-9]+)/$', views.InventoryReserveView, name="inventory-reserve" ),
     url(r'^inventory/stocktake/$', views.StocktakeCSVExport, name="rack-inventorystocktake" ),
     url(r'^inventory/insurance/$', views.InsuranceCSVExport, name="rack-inventoryinsurance" ),
     url(r'^inventory/used/$', views.UsageCSVExport, name="rack-inventoryused" ),

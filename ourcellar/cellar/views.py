@@ -1279,6 +1279,8 @@ def close_pick_list_if_complete(pick_list):
 @login_required(login_url='/')
 @transaction.atomic
 def RequestProductView(request,pk):
+    if not has_access2(app_name, 'product-list', request.user):
+        return JsonResponse({'status': 'ERROR', 'message': 'Access denied.'}, status=403)
     is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
     if request.method != 'POST' or not is_ajax:
         return HttpResponseBadRequest('Invalid request')
@@ -1751,6 +1753,69 @@ def csrCSVUpload(request):
         return redirect(reverse('cellar:csr-list'))
 
     return render(request, 'cellar/import.html') 
+
+@login_required(login_url='/')
+@require_POST
+@transaction.atomic
+def InventoryReserveView(request, pk):
+    if not has_access2(app_name, 'product-list', request.user):
+        return JsonResponse({'status': 'ERROR', 'message': 'Access denied.'}, status=403)
+    if request.headers.get('X-Requested-With') != 'XMLHttpRequest':
+        return HttpResponseBadRequest('Invalid request')
+    try:
+        payload = json.load(request).get('payload', {})
+        slot = int(payload.get('slot', 1))
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return JsonResponse({'status': 'ERROR', 'message': 'Invalid bottle position.'}, status=400)
+    if slot not in (1, 2):
+        return JsonResponse({'status': 'ERROR', 'message': 'Invalid bottle position.'}, status=400)
+
+    cellar = get_object_or_404(
+        models.Cellar.objects.filter(
+            cellaruser_cellar__user=request.user,
+            cellaruser_cellar__active=True,
+        ),
+        pk=request.session.get('cellar'),
+    )
+    location = get_object_or_404(
+        models.Location.objects.select_for_update().select_related('rack'),
+        pk=pk,
+        rack__active=True,
+    )
+    inventory = location.inventory if slot == 1 else location.inventory2
+    if inventory is None:
+        return JsonResponse({'status': 'ERROR', 'message': 'This bottle position is empty.'}, status=404)
+    if inventory.cellar_id != cellar.pk or location.rack.cellar_id != cellar.pk:
+        return JsonResponse({'status': 'ERROR', 'message': 'This bottle is not in the active cellar.'}, status=403)
+    if inventory.status != models.Inventory.INSTOCK or inventory.request_id is not None:
+        return JsonResponse(
+            {'status': 'ERROR', 'message': 'This bottle is no longer available.'},
+            status=409,
+        )
+
+    pick_list = models.Request.objects.filter(
+        cellar=cellar,
+        active=True,
+        inventory_request__status=models.Inventory.RESERVED,
+    ).distinct().order_by('pk').first()
+    if pick_list is None:
+        pick_list = models.Request.objects.create(cellar=cellar, active=True)
+
+    inventory.status = models.Inventory.RESERVED
+    inventory.request = pick_list
+    inventory.save(update_fields=['status', 'request'])
+    models.RequestInventory.objects.get_or_create(
+        request=pick_list,
+        location=location,
+        inventory=inventory,
+    )
+    return JsonResponse({
+        'status': 'OK',
+        'request_id': pick_list.pk,
+        'product': inventory.product_id,
+        'slot': slot,
+    })
+
 
 @login_required(login_url='/')
 def AJAXCellInfo(request, pk):

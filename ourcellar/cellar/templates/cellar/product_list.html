@@ -98,6 +98,7 @@
   </div>
 </div>
 
+{% if can_manage_cellar %}
 <!-- Modal -->
 <div class="modal fade" id="deleteModal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1"
   aria-labelledby="delete_item_label" aria-hidden="true">
@@ -122,6 +123,7 @@
     </div>
   </div>
 </div>
+{% endif %}
 
 {% endblock content %}
 {% block script %}
@@ -150,7 +152,7 @@
   });
 
   var deleteModal = document.getElementById('deleteModal')
-  deleteModal.addEventListener('show.bs.modal', function (event) {
+  if (deleteModal) deleteModal.addEventListener('show.bs.modal', function (event) {
     // Button that triggered the modal
     var button = event.relatedTarget
     // Extract info from data-bs-* attributes

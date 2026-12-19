@@ -79,7 +79,6 @@ def navbar(context, p_user, p_namespace, p_menu=None):
     read_only_hidden_navigation = {
         'cellar-list',
         'rack-list',
-        'product-list',
         'purchase-list',
         'style-list',
         'csr-list',
