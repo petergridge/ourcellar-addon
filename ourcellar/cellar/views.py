@@ -484,16 +484,43 @@ class RackConfigure(LoginRequiredMixin,UserPassesTestMixin,TemplateView):
                 return HttpResponseBadRequest('Invalid cell capacity')
             capacity = int(capacity)
 
-        if action == 'update_cell':
+        if action in ('update_cell', 'unrack_cell'):
             capacity = request.POST.get('cell_capacity')
             if capacity not in ('1', '2'):
                 return HttpResponseBadRequest('Invalid cell capacity')
             loc = get_object_or_404(qs, pk=pk)
-            eligible = qs.filter(pk=loc.pk)
-            if capacity == '1':
-                eligible = eligible.filter(inventory2__isnull=True)
-            if not eligible.update(capacity=int(capacity), active=request.POST.get('cell_active') == 'on'):
-                messages.error(request, 'Cannot set one-bottle capacity while position 2 is occupied. Unrack or pick that bottle first.')
+            target_active = request.POST.get('cell_active') == 'on'
+            conflicts = []
+            if capacity == '1' and loc.inventory2_id:
+                conflicts.append(loc.inventory2)
+            if not target_active:
+                conflicts.extend(item for item in (loc.inventory, loc.inventory2) if item)
+            conflicts = list({item.pk: item for item in conflicts}.values())
+
+            if conflicts and action == 'update_cell':
+                if not target_active:
+                    messages.error(request, 'Cannot disable this cell while it contains a bottle. Unrack the bottle first, or cancel.')
+                else:
+                    messages.error(request, 'Cannot set one-bottle capacity while position 2 is occupied. Unrack that bottle first, or cancel.')
+            elif conflicts and any(item.status != models.Inventory.INSTOCK for item in conflicts):
+                messages.error(request, 'This cell contains a reserved or supplied bottle. Remove it from the pick list before changing the cell.')
+            else:
+                with transaction.atomic():
+                    for inventory in conflicts:
+                        inventory.status = models.Inventory.UNRACKED
+                        inventory.save(update_fields=['status'])
+                        models.InventoryLocation.objects.filter(inventory=inventory).delete()
+                    if not target_active or capacity == '1':
+                        if loc.inventory in conflicts:
+                            loc.inventory = None
+                    if not target_active or capacity == '1':
+                        if loc.inventory2 in conflicts:
+                            loc.inventory2 = None
+                    loc.capacity = int(capacity)
+                    loc.active = target_active
+                    loc.save(update_fields=['inventory', 'inventory2', 'capacity', 'active'])
+                if action == 'unrack_cell' and conflicts:
+                    messages.success(request, 'Bottle(s) unracked and the cell was updated.')
 
         if action == 'toggle':
             loc = get_object_or_404(models.Location, pk=pk)

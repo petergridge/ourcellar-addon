@@ -337,6 +337,51 @@ class DefaultCellarBootstrapTests(TestCase):
 		other_cell.refresh_from_db()
 		self.assertEqual(other_cell.capacity, 2)
 
+	def test_configure_occupied_cell_requires_unrack_confirmation(self):
+		owner = User.objects.create_user(username="rack-unrack-confirm-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
+		location = Location.objects.get(rack=rack, row=1, column=1)
+		style = Style.objects.create(name="Rack Confirm Style", cellar=cellar)
+		product = Product.objects.create(cellar=cellar, name="Rack Confirm Wine", style=style)
+		bottle = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.INSTOCK)
+		location.inventory = bottle
+		location.save(update_fields=["inventory"])
+		self.client.force_login(owner)
+		url = f"/cellar/rack/configure/{rack.pk}/"
+
+		page = self.client.get(url)
+		self.assertContains(page, 'id="occupiedCellModal"')
+		self.assertContains(page, "Unrack and apply")
+		self.assertContains(page, ">Cancel</button>")
+
+		blocked = self.client.post(url, {
+			"action": "update_cell",
+			"cellid": location.pk,
+			"cell_capacity": str(location.capacity),
+			"click_mode": "disable",
+		})
+		self.assertContains(blocked, "Cannot disable this cell while it contains a bottle")
+		location.refresh_from_db()
+		bottle.refresh_from_db()
+		self.assertTrue(location.active)
+		self.assertEqual(location.inventory_id, bottle.pk)
+		self.assertEqual(bottle.status, Inventory.INSTOCK)
+
+		confirmed = self.client.post(url, {
+			"action": "unrack_cell",
+			"cellid": location.pk,
+			"cell_capacity": str(location.capacity),
+			"click_mode": "disable",
+		})
+		self.assertContains(confirmed, "Bottle(s) unracked and the cell was updated")
+		location.refresh_from_db()
+		bottle.refresh_from_db()
+		self.assertFalse(location.active)
+		self.assertIsNone(location.inventory_id)
+		self.assertEqual(bottle.status, Inventory.UNRACKED)
+
 	def test_cannot_reduce_capacity_with_second_bottle_or_allocate_beyond_capacity(self):
 		owner = User.objects.create_user(username="occupied-capacity-user")
 		create_default_cellar_and_rack(owner)

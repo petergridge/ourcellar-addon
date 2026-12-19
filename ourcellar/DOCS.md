@@ -32,8 +32,11 @@ For each rack:
 2. Add rows and columns to match the physical rack.
 3. Choose whether newly created cells hold one or two bottles.
 4. Select **1 bottle**, **2 bottles**, or **Disabled** under Click mode, then
-   click existing cells to apply that mode immediately. No per-cell popup is used.
-5. Do not reduce a two-bottle cell to one bottle while its second position is
+   click existing cells to apply that mode immediately. No routine per-cell
+   popup is used.
+5. When the requested change affects an occupied cell, HA Cellar asks whether to
+   unrack the affected bottle(s) and continue or cancel without changing anything.
+6. Do not reduce a two-bottle cell to one bottle while its second position is
    occupied. HA Cellar will politely refuse and save you from inventing a
    bottle-shaped space that does not exist.
 

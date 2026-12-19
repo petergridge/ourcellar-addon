@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.2
+
+- Occupied rack cells now require confirmation before being disabled or reduced to one bottle.
+- The confirmation can unrack the affected in-stock bottle(s) and apply the selected mode, or cancel without changing the cell.
+
 ## 1.1.1
 
 - The rack pick view now opens the single active pick list automatically; the pick-list selection box is no longer required.

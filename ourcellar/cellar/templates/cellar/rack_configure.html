@@ -132,6 +132,10 @@
                             <button type="button" class="rack-config-cell{% if not cell.active %} is-inactive{% endif %}"
                                 data-cell-id="{{ cell.id }}" data-row="{{ cell.row }}" data-column="{{ cell.column }}"
                                 data-capacity="{{ cell.capacity }}"
+                                data-slot1="{% if cell.inventory %}{{ cell.inventory.product }}{% endif %}"
+                                data-slot1-status="{% if cell.inventory %}{{ cell.inventory.get_status_display }}{% endif %}"
+                                data-slot2="{% if cell.inventory2 %}{{ cell.inventory2.product }}{% endif %}"
+                                data-slot2-status="{% if cell.inventory2 %}{{ cell.inventory2.get_status_display }}{% endif %}"
                                 aria-label="Apply selected click mode to row {{ cell.row }}, column {{ cell.column }}"
                                 title="Click to apply selected mode"
                                 onclick="ApplyCellMode(this.dataset.cellId, this.dataset.capacity, this)">{% if cell.active %}{{ cell.capacity }}{% else %}<i class="bi bi-slash-circle" aria-hidden="true"></i>{% endif %}</button>
@@ -155,6 +159,27 @@
     <input type="hidden" name="cellid"  id="cellid">
     <input type="hidden" name="cell_capacity" id="cell-capacity">
     <input type="hidden" name="cell_active" id="cell-active" value="on">
+
+    <div class="modal fade" id="occupiedCellModal" tabindex="-1" aria-labelledby="occupiedCellTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5" id="occupiedCellTitle">Cell contains bottles</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p id="occupiedCellMessage"></p>
+                    <ul id="occupiedCellBottles" class="mb-0"></ul>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="confirmUnrackCell">
+                        <i class="bi bi-box-arrow-up-right me-1" aria-hidden="true"></i>Unrack and apply
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
 </form>
 
 {% endblock content %}
@@ -170,12 +195,41 @@
     function ApplyCellMode(cellId, currentCapacity, button) {
         const mode = document.querySelector('input[name="click_mode"]:checked');
         if (!mode) return;
+        const slot1 = button.dataset.slot1;
+        const slot2 = button.dataset.slot2;
+        const conflicts = mode.value === 'disable'
+            ? [slot1, slot2].filter(Boolean)
+            : (mode.value === '1' && slot2 ? [slot2] : []);
         const activeInput = document.getElementById('cell-active');
         document.getElementById('cell-capacity').value = mode.value === 'disable' ? currentCapacity : mode.value;
+        document.getElementById('cellid').value = cellId;
         activeInput.disabled = mode.value === 'disable';
+
+        if (conflicts.length) {
+            const list = document.getElementById('occupiedCellBottles');
+            list.replaceChildren();
+            [[slot1, button.dataset.slot1Status], [slot2, button.dataset.slot2Status]]
+                .forEach(([name, status], index) => {
+                    if (!name || (mode.value === '1' && index === 0)) return;
+                    const item = document.createElement('li');
+                    item.textContent = `${name}${status ? ` (${status})` : ''}`;
+                    list.append(item);
+                });
+            document.getElementById('occupiedCellMessage').textContent = mode.value === 'disable'
+                ? 'Unrack the bottle(s) below before disabling this cell.'
+                : 'Unrack the second-position bottle below before changing this cell to one bottle.';
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('occupiedCellModal')).show();
+            return;
+        }
+
         button.disabled = true;
         PostAction('update_cell', cellId);
     }
+
+    document.getElementById('confirmUnrackCell').addEventListener('click', function () {
+        document.getElementById('action').value = 'unrack_cell';
+        document.getElementById('submit').submit();
+    });
 </script>
 
 
