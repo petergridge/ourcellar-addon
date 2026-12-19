@@ -14,9 +14,37 @@
 
 {% block content %}
 <style>
+    @keyframes pick-location-pulse {
+        0%, 100% {
+            outline-color: rgba(25, 135, 84, 0.95);
+            box-shadow: 0 0 0 2px rgba(25, 135, 84, 0.18);
+        }
+        50% {
+            outline-color: rgba(25, 135, 84, 0.35);
+            box-shadow: 0 0 0 5px rgba(25, 135, 84, 0.05);
+        }
+    }
+
     .rack .pick-highlight {
-        outline: 2px solid #198754;
+        position: relative;
+        z-index: 1;
+        outline: 3px solid rgba(25, 135, 84, 0.95);
         outline-offset: -2px;
+        box-shadow: 0 0 0 2px rgba(25, 135, 84, 0.18);
+        animation: pick-location-pulse 1.5s ease-in-out infinite;
+    }
+
+    .rack .pick-highlight:hover,
+    .rack .pick-highlight:focus-visible {
+        animation: none;
+        outline-color: #0d6e45;
+        box-shadow: 0 0 0 5px rgba(25, 135, 84, 0.22);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .rack .pick-highlight {
+            animation: none;
+        }
     }
 </style>
 <div class="container">

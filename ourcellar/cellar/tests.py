@@ -600,6 +600,8 @@ class DefaultCellarBootstrapTests(TestCase):
 		location = Location.objects.get(rack=second_rack, row=1, column=1)
 		self.assertContains(response, f'id="slot-{location.pk}-2"')
 		self.assertContains(response, 'class="rack-slot active pick-highlight"')
+		self.assertContains(response, "animation: pick-location-pulse 1.5s ease-in-out infinite")
+		self.assertContains(response, "@media (prefers-reduced-motion: reduce)")
 
 	def test_new_rack_uses_default_cellar_without_selector(self):
 		owner = User.objects.create_user(username="default-cellar-rack-user")
