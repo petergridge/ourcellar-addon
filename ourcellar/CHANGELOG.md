@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.4
+
+- Read Only users no longer see pick-list actions in the Inventory view.
+- The Inventory pick-list selector is replaced by a single switch that opens the active pick list.
+
 ## 1.1.3
 
 - Purchase price is now optional when adding or updating inventory purchases.

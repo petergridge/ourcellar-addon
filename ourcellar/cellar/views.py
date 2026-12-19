@@ -727,10 +727,11 @@ def RackInventoryView(request):
     columns = qs.aggregate(Max('column'))['column__max']
     cell_inventory = models.Location.objects.prefetch_related('inventory').all(). \
                     filter(rack_id=rack_pk).order_by('-row','column')
-    requests = models.Inventory.objects.filter(
-        cellar_id=request.session.get('cellar'), status=models.Inventory.RESERVED,
-        request__isnull=False,
-    ).values('request').distinct()
+    active_pick_list = models.Request.objects.filter(
+        cellar_id=request.session.get('cellar'),
+        active=True,
+        inventory_request__status=models.Inventory.RESERVED,
+    ).distinct().order_by('pk').first()
     inventory_products = models.Product.objects.filter(
         Q(inventory_product__location_inventory__rack=rack)
         | Q(inventory_product__location_inventory2__rack=rack),
@@ -752,10 +753,10 @@ def RackInventoryView(request):
         'rack': rack,
         'rows': rows,
         'columnsrange': range(columns),
-        'requests': requests,
         'search_query': search_query,
         'matching_product_ids': matching_product_ids,
         'matching_cell_ids': matching_cell_ids,
+        'active_pick_list': active_pick_list,
     })
 
 class ProductFilterExListView(LoginRequiredMixin,UserPassesTestMixin,ListView):
@@ -1967,8 +1968,9 @@ def AJAXTogglePick(request, pk):
     try:
         payload = json.load(request).get('payload', {})
         slot = int(payload.get('slot', 1))
-        expected_request_id = int(payload.get('request'))
-    except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+        expected_request_value = payload.get('request')
+        expected_request_id = int(expected_request_value) if expected_request_value is not None else None
+    except (TypeError, ValueError, json.JSONDecodeError):
         return JsonResponse({'status': 'ERROR', 'message': 'Invalid pick request.'}, status=400)
     if slot not in (1, 2):
         return HttpResponseBadRequest('Invalid rack slot')
@@ -1976,32 +1978,40 @@ def AJAXTogglePick(request, pk):
     location = get_object_or_404(models.Location.objects.select_for_update(), pk=pk)
     inventory_field = 'inventory' if slot == 1 else 'inventory2'
     inventory = getattr(location, inventory_field)
-    if (
-        inventory is None
-        or inventory.status != models.Inventory.RESERVED
-        or inventory.request_id != expected_request_id
-    ):
-        active_request = models.Request.objects.filter(
+    if expected_request_id is None:
+        if inventory is None or inventory.status != models.Inventory.INSTOCK or inventory.request_id is not None:
+            return JsonResponse({
+                'status': 'ERROR',
+                'message': 'This bottle is no longer available to pick.',
+            }, status=409)
+        pick_request = models.Request.objects.create(cellar=inventory.cellar or location.rack.cellar)
+        inventory.request = pick_request
+        models.RequestInventory.objects.create(request=pick_request, location=location, inventory=inventory)
+    else:
+        if (
+            inventory is None
+            or inventory.status != models.Inventory.RESERVED
+            or inventory.request_id != expected_request_id
+        ):
+            active_request = models.Request.objects.filter(
+                cellar_id=request.session.get('cellar'),
+                active=True,
+                inventory_request__status=models.Inventory.RESERVED,
+            ).distinct().order_by('pk').first()
+            return JsonResponse({
+                'status': 'STALE',
+                'code': 'STALE_PICK_LIST',
+                'message': 'This bottle was already actioned on another device. The pick view has been refreshed.',
+                'redirect_url': reverse('cellar:request-pick') if active_request else reverse('cellar:request-list'),
+            }, status=409)
+        pick_request = get_object_or_404(
+            models.Request,
+            pk=expected_request_id,
             cellar_id=request.session.get('cellar'),
-            active=True,
-            inventory_request__status=models.Inventory.RESERVED,
-        ).distinct().order_by('pk').first()
-        return JsonResponse({
-            'status': 'STALE',
-            'code': 'STALE_PICK_LIST',
-            'message': 'This bottle was already actioned on another device. The pick view has been refreshed.',
-            'redirect_url': reverse('cellar:request-pick') if active_request else reverse('cellar:request-list'),
-        }, status=409)
+        )
 
     user_obj = request.user
     cellar = inventory.cellar or location.rack.cellar
-    expected_request = get_object_or_404(
-        models.Request,
-        pk=expected_request_id,
-        cellar_id=request.session.get('cellar'),
-    )
-    if expected_request.pk != inventory.request_id:
-        return JsonResponse({'status': 'ERROR', 'message': 'Invalid pick list.'}, status=409)
 
     inventory.status = models.Inventory.SUPPLIED
     inventory.last_actioned = timezone.now()
@@ -2010,7 +2020,7 @@ def AJAXTogglePick(request, pk):
     setattr(location, inventory_field, None)
     location.save(update_fields=[inventory_field])
     models.InventoryLocation.objects.filter(inventory=inventory).delete()
-    close_pick_list_if_complete(expected_request)
+    close_pick_list_if_complete(pick_request)
 
     reserved_count = models.Inventory.objects.filter(cellar=cellar, status=models.Inventory.RESERVED).count()
     return JsonResponse({'status': 'OK', 'badgereserved': reserved_count})

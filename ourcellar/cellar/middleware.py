@@ -45,7 +45,6 @@ class CellarRoleMiddleware(MiddlewareMixin):
     read_only_allowed_posts = {
         "cellar:cell_info",
         "cellar:request-update",
-        "cellar:inventory-reserve",
     }
 
     def process_request(self, request):

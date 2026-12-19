@@ -2000,8 +2000,8 @@ class DefaultCellarBootstrapTests(TestCase):
 
 		inventory_page = self.client.get("/cellar/inventory/list/")
 		self.assertEqual(inventory_page.status_code, 200)
-		self.assertContains(inventory_page, 'reserveButton.textContent = "Add to pick list"')
 		self.assertContains(inventory_page, "const canPick = false;")
+		self.assertNotContains(inventory_page, 'id="activePickListToggle"')
 
 		reserve_response = self.client.post(
 			f"/cellar/inventory/reserve/{location.pk}/",
@@ -2009,18 +2009,11 @@ class DefaultCellarBootstrapTests(TestCase):
 			content_type="application/json",
 			HTTP_X_REQUESTED_WITH="XMLHttpRequest",
 		)
-		self.assertEqual(reserve_response.status_code, 200)
+		self.assertEqual(reserve_response.status_code, 403)
 		first_bottle.refresh_from_db()
 		second_bottle.refresh_from_db()
 		self.assertEqual(first_bottle.status, Inventory.INSTOCK)
-		self.assertEqual(second_bottle.status, Inventory.RESERVED)
-		pick_list = Request.objects.get(pk=reserve_response.json()["request_id"])
-		self.assertTrue(pick_list.active)
-		self.assertTrue(RequestInventory.objects.filter(
-			request=pick_list,
-			location=location,
-			inventory=second_bottle,
-		).exists())
+		self.assertEqual(second_bottle.status, Inventory.INSTOCK)
 
 		product_reserve = self.client.post(
 			f"/cellar/request/product/{product.pk}/",
@@ -2029,9 +2022,31 @@ class DefaultCellarBootstrapTests(TestCase):
 			HTTP_X_REQUESTED_WITH="XMLHttpRequest",
 		)
 		self.assertEqual(product_reserve.status_code, 200)
-		self.assertEqual(product_reserve.json()["request_id"], pick_list.pk)
+		pick_list = Request.objects.get(pk=product_reserve.json()["request_id"])
+		self.assertTrue(pick_list.active)
+		self.assertTrue(RequestInventory.objects.filter(request=pick_list, inventory=first_bottle).exists())
 		first_bottle.refresh_from_db()
 		self.assertEqual(first_bottle.status, Inventory.RESERVED)
+		read_only_inventory = self.client.get("/cellar/inventory/list/")
+		self.assertNotContains(read_only_inventory, 'id="activePickListToggle"')
+
+		full_role = Role.objects.get(name="Full Access", namespace="cellar")
+		self.client.get(f"/help/role/{full_role.pk}/")
+		full_inventory = self.client.get("/cellar/inventory/list/")
+		self.assertContains(full_inventory, 'id="activePickListToggle"')
+		self.assertContains(full_inventory, f"cellar/request/pick/{pick_list.pk}/")
+		self.assertContains(full_inventory, 'reserveButton.textContent = "Add to pick list"')
+		pick_response = self.client.post(
+			f"/cellar/pick/{location.pk}/",
+			data='{"payload": {"slot": 2}}',
+			content_type="application/json",
+			HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+		)
+		self.assertEqual(pick_response.status_code, 200)
+		location.refresh_from_db()
+		second_bottle.refresh_from_db()
+		self.assertIsNone(location.inventory2_id)
+		self.assertEqual(second_bottle.status, Inventory.SUPPLIED)
 
 	def test_bootstrap_preserves_active_read_only_choice(self):
 		owner = User.objects.create_user(username="preserve-read-only")
@@ -2090,8 +2105,8 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertContains(cellar_list_response, "Access: Read Only")
 		self.assertEqual(self.client.post("/cellar/configuration/1/").status_code, 403)
 		inventory_page = self.client.get("/cellar/inventory/list/")
-		self.assertContains(inventory_page, 'reserveButton.textContent = "Add to pick list"')
 		self.assertContains(inventory_page, "const canPick = false;")
+		self.assertNotContains(inventory_page, 'id="activePickListToggle"')
 
 		switch_response = self.client.get(f"/help/role/{full_role.pk}/")
 		full_inventory_page = self.client.get("/cellar/inventory/list/")

@@ -53,15 +53,11 @@
             {% endfor %}
             </ul>
         </div>
-        {% if requests|length > 0 %}
-        <div class="d-flex align-items-center gap-2">
-            <label class="fw-semibold text-body-secondary" for="RequestSelect">Pick list</label>
-            <select class="form-select form-select-sm" id="RequestSelect" onchange="Pick(this.value)">
-              <option>-----</option>
-              {% for request in requests %}
-              <option value="{{ request.request }}">Pick list {{ request.request }}</option>
-              {% endfor %}
-            </select>
+        {% if can_manage_cellar and active_pick_list %}
+        <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" role="switch" id="activePickListToggle"
+                   aria-label="Open active pick list" onchange="OpenActivePickList()">
+            <label class="form-check-label fw-semibold" for="activePickListToggle">Pick list {{ active_pick_list.pk }}</label>
         </div>
         {% endif %}
     </div>
@@ -202,7 +198,7 @@
             summary.textContent = [item.style, item.reserved].filter(Boolean).join(" | ");
             details.append(summary);
             row.append(details);
-            if (item.reserved === "In Stock") {
+            if (canPick && item.reserved === "In Stock") {
                 const actions = document.createElement("div");
                 actions.className = "d-flex flex-wrap gap-2 flex-shrink-0";
                 const reserveButton = document.createElement("button");
@@ -312,8 +308,11 @@
         }
     }
 
-    async function Pick(reservation) {
-        window.location.assign( 'cellar/request/pick/' + reservation );
+    function OpenActivePickList() {
+        const toggle = document.getElementById('activePickListToggle');
+        if (toggle && toggle.checked) {
+            window.location.assign('cellar/request/pick/{{ active_pick_list.pk|default:"" }}/');
+        }
     }
 
 </script>
