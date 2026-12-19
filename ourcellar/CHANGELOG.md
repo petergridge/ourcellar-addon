@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.3
+
+- Purchase price is now optional when adding or updating inventory purchases.
+
 ## 1.1.2
 
 - Occupied rack cells now require confirmation before being disabled or reduced to one bottle.

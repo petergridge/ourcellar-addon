@@ -119,7 +119,7 @@ class Purchase(models.Model):
 
     cellar = models.ForeignKey(Cellar, on_delete=models.CASCADE,  related_name='purchase_cellar')
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='purchase_product')
-    purchase_price = models.DecimalField(max_digits=6, decimal_places=2, validators=[MinValueValidator(0)])
+    purchase_price = models.DecimalField(blank=True, null=True, max_digits=6, decimal_places=2, validators=[MinValueValidator(0)])
     purchased_by = models.CharField(blank=True, null=True, max_length=200)
     purchased_on = models.DateTimeField(blank=True, null=True,default=timezone.now)
     volume = models.PositiveIntegerField(blank=True, null=True, validators=[MinValueValidator(0)])

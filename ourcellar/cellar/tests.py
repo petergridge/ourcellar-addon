@@ -337,6 +337,33 @@ class DefaultCellarBootstrapTests(TestCase):
 		other_cell.refresh_from_db()
 		self.assertEqual(other_cell.capacity, 2)
 
+	def test_purchase_price_is_optional_and_still_creates_inventory(self):
+		owner = User.objects.create_user(username="optional-purchase-price-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		style = Style.objects.create(name="Optional Price Style", cellar=cellar)
+		product = Product.objects.create(cellar=cellar, name="Optional Price Wine", style=style)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		page = self.client.get(f"/cellar/purchase/add/{product.pk}/")
+		self.assertEqual(page.status_code, 200)
+		self.assertFalse(page.context["form"].fields["purchase_price"].required)
+		response = self.client.post(
+			f"/cellar/purchase/add/{product.pk}/",
+			{
+				"cellar": cellar.pk,
+				"product": product.pk,
+				"purchase_price": "",
+				"purchased_by": "",
+				"purchased_on": "2026-12-20 12:00:00",
+				"volume": 3,
+			},
+		)
+		self.assertRedirects(response, "/cellar/product/list/")
+		purchase = Purchase.objects.get(product=product)
+		self.assertIsNone(purchase.purchase_price)
+		self.assertEqual(Inventory.objects.filter(purchase=purchase, status=Inventory.UNRACKED).count(), 3)
+
 	def test_configure_occupied_cell_requires_unrack_confirmation(self):
 		owner = User.objects.create_user(username="rack-unrack-confirm-user")
 		create_default_cellar_and_rack(owner)
