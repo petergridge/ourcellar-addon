@@ -296,14 +296,22 @@ class DefaultCellarBootstrapTests(TestCase):
 		url = f"/cellar/rack/configure/{rack.pk}/"
 		page = self.client.get(url)
 		self.assertContains(page, 'aria-label="New cell capacity"')
-		self.assertContains(page, 'data-bs-target="#cellSettingsModal"')
-		self.assertContains(page, 'aria-label="Cell capacity"')
+		self.assertContains(page, 'aria-label="Rack cell click mode"')
+		self.assertContains(page, 'id="click-mode-1"')
+		self.assertContains(page, 'id="click-mode-2"')
+		self.assertContains(page, 'id="click-mode-disable"')
+		self.assertNotContains(page, 'id="cellSettingsModal"')
 		response = self.client.post(url, {"action": "ar", "new_capacity": "1"})
 		self.assertEqual(response.status_code, 200)
 		self.assertContains(response, 'id="new-capacity-1" value="1" checked')
 		self.assertEqual(Location.objects.get(rack=rack, row=2, column=1).capacity, 1)
 		self.assertEqual(self.client.post(url, {"action": "ac", "new_capacity": "2"}).status_code, 200)
 		self.assertEqual(set(Location.objects.filter(rack=rack, column=2).values_list("capacity", flat=True)), {2})
+		mode_response = self.client.post(url, {
+			"action": "update_cell", "cellid": Location.objects.get(rack=rack, row=1, column=1).pk,
+			"cell_capacity": "2", "click_mode": "disable",
+		})
+		self.assertContains(mode_response, 'id="click-mode-disable" value="disable" checked')
 		location = Location.objects.get(rack=rack, row=1, column=2)
 		response = self.client.post(url, {"action": "update_cell", "cellid": location.pk, "cell_capacity": "1", "cell_active": "on"})
 		self.assertEqual(response.status_code, 200)
@@ -625,6 +633,10 @@ class DefaultCellarBootstrapTests(TestCase):
 			RequestInventory.objects.create(request=pick_list, location=location, inventory=bottle)
 		self.client.force_login(owner)
 		self.client.get("/cellar/r")
+		default_page = self.client.get("/cellar/request/pick/")
+		self.assertEqual(default_page.context["request_pk"], pick_list.pk)
+		self.assertNotContains(default_page, 'id="RequestSelect"')
+		self.assertContains(default_page, 'class="rack-slot active pick-highlight"')
 		pick_url = f"/cellar/request/pick/{pick_list.pk}/"
 		page = self.client.get(pick_url, {"rack": first_rack.pk})
 		self.assertContains(page, f'/cellar/rack/set/{second_rack.pk}/?next={pick_url}')
@@ -636,6 +648,49 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertContains(response, 'class="rack-slot active pick-highlight"')
 		self.assertContains(response, "animation: pick-location-pulse 1.5s ease-in-out infinite")
 		self.assertContains(response, "@media (prefers-reduced-motion: reduce)")
+
+	def test_completed_pick_list_updates_stale_browser_without_unauthorized_error(self):
+		owner = User.objects.create_user(username="stale-pick-list-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
+		style = Style.objects.create(name="Stale Pick Style", cellar=cellar)
+		product = Product.objects.create(cellar=cellar, name="Stale Pick Wine", style=style)
+		pick_list = Request.objects.create(cellar=cellar)
+		bottle = Inventory.objects.create(
+			cellar=cellar,
+			product=product,
+			status=Inventory.RESERVED,
+			request=pick_list,
+		)
+		location = Location.objects.get(rack=rack, row=1, column=1)
+		location.inventory = bottle
+		location.save(update_fields=["inventory"])
+		RequestInventory.objects.create(request=pick_list, location=location, inventory=bottle)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+
+		first_pick = self.client.post(
+			f"/cellar/pick/{location.pk}/",
+			data=f'{{"payload": {{"slot": 1, "request": {pick_list.pk}}}}}',
+			content_type="application/json",
+			HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+		)
+		self.assertEqual(first_pick.status_code, 200)
+		stale_pick = self.client.post(
+			f"/cellar/pick/{location.pk}/",
+			data=f'{{"payload": {{"slot": 1, "request": {pick_list.pk}}}}}',
+			content_type="application/json",
+			HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+		)
+		self.assertEqual(stale_pick.status_code, 409)
+		self.assertEqual(stale_pick.json()["code"], "STALE_PICK_LIST")
+		self.assertEqual(stale_pick.json()["redirect_url"], "/cellar/request/list/")
+		self.assertNotEqual(stale_pick.json().get("message"), "Access denied.")
+
+		stale_page = self.client.get(f"/cellar/request/pick/{pick_list.pk}/", follow=True)
+		self.assertRedirects(stale_page, "/cellar/request/list/")
+		self.assertContains(stale_page, "already been completed or updated on another device")
 
 	def test_new_rack_uses_default_cellar_without_selector(self):
 		owner = User.objects.create_user(username="default-cellar-rack-user")
@@ -1601,7 +1656,8 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertContains(rack_page, 'class="rack-slot active pick-highlight"')
 		self.assertContains(rack_page, f'id="slot-{location.pk}-2"')
 		self.assertNotContains(rack_page, f'id="slot-{location.pk}-1"')
-		self.assertContains(rack_page, f"Pick list {pick_list.pk}")
+		self.assertEqual(rack_page.context["request_pk"], pick_list.pk)
+		self.assertNotContains(rack_page, 'id="RequestSelect"')
 		self.assertEqual(self.client.get(f"/cellar/request/pick/{pick_list.pk}/?rack={rack.pk}").status_code, 404)
 		self.assertEqual(self.client.get(f"/cellar/request/pick/{pick_list.pk}/?rack=invalid").status_code, 404)
 
@@ -1629,7 +1685,7 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertContains(self.client.get("/cellar/request/list/"), f'href="/cellar/request/{pick_list.pk}/"')
 		self.assertContains(self.client.get(f"/cellar/request/{pick_list.pk}/"), "Shared Pick Wine")
 		response = self.client.post(f"/cellar/pick/{location.pk}/",
-			data=f'{{"payload": {{"user": {other_user.pk}, "slot": 1}}}}',
+			data=f'{{"payload": {{"slot": 1, "request": {pick_list.pk}}}}}',
 			content_type="application/json", HTTP_X_REQUESTED_WITH="XMLHttpRequest")
 		self.assertEqual(response.status_code, 200)
 		bottle.refresh_from_db()
@@ -1760,7 +1816,7 @@ class DefaultCellarBootstrapTests(TestCase):
 
 		pick_response = self.client.post(
 			f"/cellar/pick/{location.pk}/",
-			data=f'{{"payload": {{"user": {owner.pk}, "slot": 2}}}}',
+			data=f'{{"payload": {{"slot": 2, "request": {request_record.pk}}}}}',
 			content_type="application/json",
 			HTTP_X_REQUESTED_WITH="XMLHttpRequest",
 		)
@@ -1777,7 +1833,7 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertEqual((row.reserved, row.supplied), (1, 1))
 		pick_response = self.client.post(
 			f"/cellar/pick/{location.pk}/",
-			data=f'{{"payload": {{"user": {owner.pk}, "slot": 1}}}}',
+			data=f'{{"payload": {{"slot": 1, "request": {request_record.pk}}}}}',
 			content_type="application/json", HTTP_X_REQUESTED_WITH="XMLHttpRequest",
 		)
 		self.assertEqual(pick_response.status_code, 200)

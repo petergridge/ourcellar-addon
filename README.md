@@ -19,3 +19,4 @@ automatically import data from a local add-on.
 
 For configuration, supported AI providers, and the complete new-user workflow
 from rack creation to drinking the wine, see [DOCS.md](ourcellar/DOCS.md#new-user-guide-from-empty-rack-to-empty-bottle).
+Release notes shown by Home Assistant are maintained in [CHANGELOG.md](ourcellar/CHANGELOG.md).

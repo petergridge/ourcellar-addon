@@ -70,21 +70,6 @@
             {% endfor %}
             </ul> 
         </div>
-        {% if requests|length > 0 %}
-        <div class="row mb-3">
-            <label for="RequestSelect">Pick lists</label>
-            <select class="form-control" id="RequestSelect" onchange="Pick(this.value)">
-              <option>-----</option>
-              {% for request in requests %}
-                {% if request.request|slugify == request_pk|slugify %}
-                <option value="{{ request.request }}" selected>Pick list {{ request.request }}</option>
-                {% else %}
-                <option value="{{ request.request }}">Pick list {{ request.request }}</option>
-                {% endif %}
-              {% endfor %}
-            </select>
-        </div>
-        {% endif %}    
     </div>
 
     <!-- <div  class="d-flex border border-1 rounded">
@@ -129,13 +114,7 @@
                                     id="slot-{{ cell.id }}-{{ forloop.counter }}"
                                     style="background-color: {{ slot_inventory.product.style.colour }}"
                                     title="{{ slot_inventory.product }}"
-                                    onclick="Toggle('{{ cell.id }}', '{{ request.user.id }}', {{ forloop.counter }})"></button>
-                            {% elif slot_inventory and not request_pk and slot_inventory.status == 'I' %}
-                                <button type="button" class="rack-slot active"
-                                    id="slot-{{ cell.id }}-{{ forloop.counter }}"
-                                    style="background-color: {{ slot_inventory.product.style.colour }}"
-                                    title="{{ slot_inventory.product }}"
-                                    onclick="Toggle('{{ cell.id }}', '{{ request.user.id }}', {{ forloop.counter }})"></button>
+                                    onclick="Toggle('{{ cell.id }}', '{{ request.user.id }}', {{ forloop.counter }}, {{ request_pk }})"></button>
                             {% elif slot_inventory %}
                                 <span class="rack-slot nofocus" title="{{ slot_inventory.product }}"
                                     style="background-color: {{ slot_inventory.product.style.colour }}"></span>
@@ -182,42 +161,43 @@
     // var csrftoken = getCookie('csrftoken');
 
      // Toggle the cell and send AJAX call to update the DB
-    async function Toggle(cell,user,slot) {
+    async function Toggle(cell,user,slot,pickList) {
         const slotElement = document.getElementById(`slot-${cell}-${slot}`);
-        if (slotElement && slotElement.classList.contains('active') ) {
+        if (!slotElement || !slotElement.classList.contains('active')) return;
 
-            const url = `cellar/pick/${cell}/`;
-
-            const response = await fetch(url, {
+        try {
+            const response = await fetch(`cellar/pick/${cell}/`, {
                 method: "POST",
                 credentials: "same-origin",
                 headers: {
+                    "Content-Type": "application/json",
                     "X-Requested-With": "XMLHttpRequest",
                     "X-CSRFToken": getCookie('csrftoken'),
                 },
-                body: JSON.stringify({payload: {user: user, slot: slot}})
-                })
-
-            const data = await response.json()
-            if (data['status'] == 'OK'){
-                slotElement.classList.remove('active');
-                slotElement.style = '';
-                slotElement.classList.add('unused');
-                slotElement.classList.remove('pick-highlight');
-                slotElement.disabled = true;
-                const badge = document.getElementById('badgereserved');
-                if (badge) badge.textContent = data['badgereserved'];
+                body: JSON.stringify({payload: {slot: slot, request: pickList}})
+            });
+            const data = await response.json();
+            if (response.status === 409 && data.code === 'STALE_PICK_LIST') {
+                sessionStorage.setItem('appToast', JSON.stringify({
+                    message: data.message,
+                    type: 'info',
+                }));
+                window.location.assign(data.redirect_url);
+                return;
             }
-        } 
-    };
-
-    async function Pick(reservation) {
-        if (reservation == '-----') {
-            window.location.assign( 'cellar/inventory/list/' );
-        } else {
-            window.location.assign( 'cellar/request/pick/' + reservation );
+            if (!response.ok || data.status !== 'OK') {
+                throw new Error(data.message || 'The bottle could not be picked.');
+            }
+            slotElement.classList.remove('active');
+            slotElement.style = '';
+            slotElement.classList.add('unused');
+            slotElement.classList.remove('pick-highlight');
+            slotElement.disabled = true;
+        } catch (error) {
+            console.error(error);
+            showToast(error.message || 'The bottle could not be picked.', 'danger');
         }
-    }
+    };
 
 </script>
 {% endblock script %}

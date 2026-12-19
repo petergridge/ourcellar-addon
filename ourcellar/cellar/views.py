@@ -454,10 +454,14 @@ class RackConfigure(LoginRequiredMixin,UserPassesTestMixin,TemplateView):
         cells = models.Location.objects.filter(rack=rack).order_by('-row','column').all()
         badgereserved = models.Location.objects.filter(Q(inventory__status='R') | Q(inventory2__status='R')).count()
         badgeunracked = models.Inventory.objects.values('product').filter(status = 'U').distinct().count()
+        click_mode = self.request.POST.get('click_mode', '2')
+        if click_mode not in ('1', '2', 'disable'):
+            click_mode = '2'
         context = {'cells':cells,'rack_pk':rack_pk,'rows':rows, 'columnsrange':range(columns),'badgereserved':badgereserved,'badgeunracked':badgeunracked,
                'can_remove_row': qs.exclude(row=rows).exists(),
                    'can_remove_column': qs.exclude(column=columns).exists(),
-                   'new_capacity': 1 if self.request.POST.get('new_capacity') == '1' else 2}
+                   'new_capacity': 1 if self.request.POST.get('new_capacity') == '1' else 2,
+                   'click_mode': click_mode}
         return context
 
     def post(self, request, *args, **kwargs):
@@ -562,21 +566,73 @@ class RackPick(LoginRequiredMixin,UserPassesTestMixin,TemplateView):
         anonymous_or_real(self.request)
         return has_access2(app_name, security, self.request.user)
 
+    def get(self, request, *args, **kwargs):
+        explicit_request_id = kwargs.get('request_pk')
+        cellar_id = request.session.get('cellar')
+        active_request = models.Request.objects.filter(
+            cellar_id=cellar_id,
+            active=True,
+            inventory_request__status=models.Inventory.RESERVED,
+        ).distinct().order_by('pk').first()
+        if explicit_request_id:
+            request_record = models.Request.objects.filter(
+                pk=explicit_request_id,
+                cellar_id=cellar_id,
+            ).first()
+            is_stale = request_record is None or not request_record.inventory_request.filter(
+                status=models.Inventory.RESERVED,
+            ).exists()
+            if is_stale:
+                messages.info(request, 'That pick list has already been completed or updated on another device.')
+                if active_request is not None and (
+                    request_record is None or active_request.pk != request_record.pk
+                ):
+                    return redirect('cellar:request-pick')
+                return redirect('cellar:request-list')
+        elif active_request is None:
+            messages.info(request, 'There are no reserved bottles waiting on a pick list.')
+        return super().get(request, *args, **kwargs)
+
     def get_context_data(self, **kwargs):
         #initialise the form
         context = super().get_context_data(**kwargs)
+        cellar_id = self.request.session.get('cellar')
         request_pk = self.kwargs.get('request_pk')
-        rack_pk = self.request.session['rack']
         if request_pk:
-            get_object_or_404(models.Request, pk=request_pk, cellar_id=self.request.session.get('cellar'))
+            request_pk = int(request_pk)
+        rack_pk = self.request.session['rack']
+        active_request = None
+        if request_pk:
+            active_request = get_object_or_404(
+                models.Request,
+                pk=request_pk,
+                cellar_id=cellar_id,
+            )
+        else:
+            active_request = models.Request.objects.filter(
+                cellar_id=cellar_id,
+                active=True,
+                inventory_request__status=models.Inventory.RESERVED,
+            ).distinct().order_by('pk').first()
+            if active_request is not None:
+                request_pk = active_request.pk
+
+        if active_request is not None:
+            pick_racks = models.Rack.objects.filter(
+                active=True,
+                pk__in=models.RequestInventory.objects.filter(
+                    request_id=active_request.pk,
+                    inventory__status=models.Inventory.RESERVED,
+                ).values('location__rack_id'),
+            )
             requested_rack = self.request.GET.get('rack')
             if requested_rack:
                 if not requested_rack.isdecimal():
                     raise Http404('Rack not found')
-                rack = get_object_or_404(
-                    models.Rack, pk=requested_rack, active=True,
-                    pk__in=models.RequestInventory.objects.filter(request_id=request_pk).values('location__rack_id'),
-                )
+                rack = get_object_or_404(pick_racks, pk=requested_rack)
+            else:
+                rack = pick_racks.filter(pk=rack_pk).first() or pick_racks.order_by('pk').first()
+            if rack is not None:
                 rack_pk = rack.pk
                 self.request.session['rack'] = rack_pk
                 self.request.session['rack_name'] = rack.name
@@ -588,14 +644,12 @@ class RackPick(LoginRequiredMixin,UserPassesTestMixin,TemplateView):
                 'inventory2__product__style',
             ).all(). \
                     filter(rack_id=rack_pk).order_by('-row','column')
-        requests = models.Inventory.objects.filter(
-            cellar_id=self.request.session.get('cellar'), status=models.Inventory.RESERVED,
-            request__isnull=False,
-        ).values('request').distinct()
-
-        badgereserved = models.Inventory.objects.filter(status=models.Inventory.RESERVED).count()
-        badgeunracked = models.Inventory.objects.values('product').filter(status = 'U').distinct().count()
-        context =  {'cells':cell_inventory,'request_pk':request_pk,'rows':rows, 'columnsrange':range(columns), 'requests':requests}
+        context = {
+            'cells': cell_inventory,
+            'request_pk': request_pk,
+            'rows': rows,
+            'columnsrange': range(columns),
+        }
         return context
 
 
@@ -1878,47 +1932,58 @@ def AJAXToggleConfig(request, pk):
         return HttpResponseBadRequest('Invalid request')
 
 @login_required(login_url='/')
+@transaction.atomic
 def AJAXTogglePick(request, pk):
     is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
-    data = json.load(request)
-    payload = data.get('payload')
-    user = payload['user']
-    user_obj = get_object_or_404(User, pk=user)
-
     if not is_ajax or request.method != 'POST':
         return HttpResponseBadRequest('Invalid request')
-
-    slot = payload.get('slot', 1)
+    try:
+        payload = json.load(request).get('payload', {})
+        slot = int(payload.get('slot', 1))
+        expected_request_id = int(payload.get('request'))
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+        return JsonResponse({'status': 'ERROR', 'message': 'Invalid pick request.'}, status=400)
     if slot not in (1, 2):
         return HttpResponseBadRequest('Invalid rack slot')
-    location = get_object_or_404(models.Location, pk=pk)
+
+    location = get_object_or_404(models.Location.objects.select_for_update(), pk=pk)
     inventory_field = 'inventory' if slot == 1 else 'inventory2'
     inventory = getattr(location, inventory_field)
-    if inventory is None:
-        return JsonResponse({'status': 'EMPTY'}, status=404)
+    if (
+        inventory is None
+        or inventory.status != models.Inventory.RESERVED
+        or inventory.request_id != expected_request_id
+    ):
+        active_request = models.Request.objects.filter(
+            cellar_id=request.session.get('cellar'),
+            active=True,
+            inventory_request__status=models.Inventory.RESERVED,
+        ).distinct().order_by('pk').first()
+        return JsonResponse({
+            'status': 'STALE',
+            'code': 'STALE_PICK_LIST',
+            'message': 'This bottle was already actioned on another device. The pick view has been refreshed.',
+            'redirect_url': reverse('cellar:request-pick') if active_request else reverse('cellar:request-list'),
+        }, status=409)
 
+    user_obj = request.user
     cellar = inventory.cellar or location.rack.cellar
-    if inventory.status == models.Inventory.INSTOCK and inventory.request is None:
-        request_record = models.Request.objects.create(
-            cellar=cellar,
-        )
-        inventory.request = request_record
-        models.RequestInventory.objects.get_or_create(
-            request=request_record,
-            location=location,
-            inventory=inventory,
-        )
+    expected_request = get_object_or_404(
+        models.Request,
+        pk=expected_request_id,
+        cellar_id=request.session.get('cellar'),
+    )
+    if expected_request.pk != inventory.request_id:
+        return JsonResponse({'status': 'ERROR', 'message': 'Invalid pick list.'}, status=409)
 
-    if inventory.status in (models.Inventory.RESERVED, models.Inventory.INSTOCK):
-        inventory.status = models.Inventory.SUPPLIED
-        inventory.last_actioned = timezone.now()
-        inventory.last_actioned_by = user_obj
-        inventory.save()
-        setattr(location, inventory_field, None)
-        location.save(update_fields=[inventory_field])
-        models.InventoryLocation.objects.filter(inventory=inventory).delete()
-        if inventory.request_id is not None:
-            close_pick_list_if_complete(inventory.request)
+    inventory.status = models.Inventory.SUPPLIED
+    inventory.last_actioned = timezone.now()
+    inventory.last_actioned_by = user_obj
+    inventory.save()
+    setattr(location, inventory_field, None)
+    location.save(update_fields=[inventory_field])
+    models.InventoryLocation.objects.filter(inventory=inventory).delete()
+    close_pick_list_if_complete(expected_request)
 
     reserved_count = models.Inventory.objects.filter(cellar=cellar, status=models.Inventory.RESERVED).count()
     return JsonResponse({'status': 'OK', 'badgereserved': reserved_count})

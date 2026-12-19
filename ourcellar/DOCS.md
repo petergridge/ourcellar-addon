@@ -31,7 +31,8 @@ For each rack:
 1. Open **Racks** and select **Configure**.
 2. Add rows and columns to match the physical rack.
 3. Choose whether newly created cells hold one or two bottles.
-4. Select an existing cell to enable or disable it and change its capacity.
+4. Select **1 bottle**, **2 bottles**, or **Disabled** under Click mode, then
+   click existing cells to apply that mode immediately. No per-cell popup is used.
 5. Do not reduce a two-bottle cell to one bottle while its second position is
    occupied. HA Cellar will politely refuse and save you from inventing a
    bottle-shaped space that does not exist.
@@ -94,8 +95,9 @@ editing, or mysteriously reclassifying the rest of the cellar.
 ### 7. Pick the wine
 
 Open **Pick lists** and choose the active list. Its details show each bottle's
-rack, row, column, and bottle position. The rack pick view highlights the
-required locations.
+rack, row, column, and bottle position. The rack pick view opens the single
+active list automatically and highlights its required locations, without a
+pick-list selector.
 
 There are two choices for Full Access and Admin users:
 

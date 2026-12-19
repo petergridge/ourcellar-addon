@@ -29,6 +29,11 @@
         background: #343a40;
         color: #fff;
     }
+    .rack .rack-config-cell:hover,
+    .rack .rack-config-cell:focus-visible {
+        outline: 3px solid rgba(122, 38, 56, 0.35);
+        outline-offset: 1px;
+    }
 </style>
 <div class="container">
   {# navbar user namespace #}
@@ -86,6 +91,15 @@
         <div class="rack-workspace">
 
             <div class="page-toolbar mb-3">
+            <span class="fw-semibold text-body-secondary">Click mode</span>
+            <div class="btn-group btn-group-sm" role="group" aria-label="Rack cell click mode">
+                <input type="radio" class="btn-check" name="click_mode" id="click-mode-1" value="1" {% if click_mode == '1' %}checked{% endif %}>
+                <label class="btn btn-outline-primary" for="click-mode-1">1 bottle</label>
+                <input type="radio" class="btn-check" name="click_mode" id="click-mode-2" value="2" {% if click_mode == '2' %}checked{% endif %}>
+                <label class="btn btn-outline-primary" for="click-mode-2">2 bottles</label>
+                <input type="radio" class="btn-check" name="click_mode" id="click-mode-disable" value="disable" {% if click_mode == 'disable' %}checked{% endif %}>
+                <label class="btn btn-outline-danger" for="click-mode-disable">Disabled</label>
+            </div>
             <span class="fw-semibold text-body-secondary">New cell capacity</span>
             <div class="btn-group btn-group-sm" role="group" aria-label="New cell capacity">
                 <input type="radio" class="btn-check" name="new_capacity" id="new-capacity-1" value="1" {% if new_capacity == 1 %}checked{% endif %}>
@@ -116,11 +130,11 @@
                         {% endif %}
                         <td class="border rack">
                             <button type="button" class="rack-config-cell{% if not cell.active %} is-inactive{% endif %}"
-                                data-bs-toggle="modal" data-bs-target="#cellSettingsModal"
                                 data-cell-id="{{ cell.id }}" data-row="{{ cell.row }}" data-column="{{ cell.column }}"
-                                data-capacity="{{ cell.capacity }}" data-active="{% if cell.active %}true{% else %}false{% endif %}"
-                                aria-label="Configure row {{ cell.row }}, column {{ cell.column }}, {{ cell.capacity }} bottle capacity"
-                                title="Configure cell">{{ cell.capacity }}</button>
+                                data-capacity="{{ cell.capacity }}"
+                                aria-label="Apply selected click mode to row {{ cell.row }}, column {{ cell.column }}"
+                                title="Click to apply selected mode"
+                                onclick="ApplyCellMode(this.dataset.cellId, this.dataset.capacity, this)">{% if cell.active %}{{ cell.capacity }}{% else %}<i class="bi bi-slash-circle" aria-hidden="true"></i>{% endif %}</button>
                         </td>
                     {% endfor %}
                     </tr>
@@ -139,34 +153,8 @@
 
     <input type="hidden" name="action"  id="action">
     <input type="hidden" name="cellid"  id="cellid">
-
-    <div class="modal fade" id="cellSettingsModal" tabindex="-1" aria-labelledby="cellSettingsTitle" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title" id="cellSettingsTitle">Cell settings</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-                    <div class="form-check form-switch mb-3">
-                        <input class="form-check-input" type="checkbox" name="cell_active" id="cell-active">
-                        <label class="form-check-label" for="cell-active">Enabled</label>
-                    </div>
-                    <div class="mb-2">Bottle capacity</div>
-                    <div class="btn-group" role="group" aria-label="Cell capacity">
-                        <input type="radio" class="btn-check" name="cell_capacity" id="cell-capacity-1" value="1">
-                        <label class="btn btn-outline-primary" for="cell-capacity-1">1 bottle</label>
-                        <input type="radio" class="btn-check" name="cell_capacity" id="cell-capacity-2" value="2">
-                        <label class="btn btn-outline-primary" for="cell-capacity-2">2 bottles</label>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
-                    <button type="button" class="btn btn-primary btn-sm" onclick="PostAction('update_cell', document.getElementById('cellid').value)">Save</button>
-                </div>
-            </div>
-        </div>
-    </div>
+    <input type="hidden" name="cell_capacity" id="cell-capacity">
+    <input type="hidden" name="cell_active" id="cell-active" value="on">
 </form>
 
 {% endblock content %}
@@ -179,13 +167,15 @@
         document.getElementById('submit').submit();
     }
 
-    document.getElementById('cellSettingsModal').addEventListener('show.bs.modal', function (event) {
-        const cell = event.relatedTarget;
-        document.getElementById('cellid').value = cell.dataset.cellId;
-        document.getElementById('cellSettingsTitle').textContent = `Cell ${cell.dataset.row}, ${cell.dataset.column}`;
-        document.getElementById('cell-active').checked = cell.dataset.active === 'true';
-        document.getElementById(`cell-capacity-${cell.dataset.capacity}`).checked = true;
-    });
+    function ApplyCellMode(cellId, currentCapacity, button) {
+        const mode = document.querySelector('input[name="click_mode"]:checked');
+        if (!mode) return;
+        const activeInput = document.getElementById('cell-active');
+        document.getElementById('cell-capacity').value = mode.value === 'disable' ? currentCapacity : mode.value;
+        activeInput.disabled = mode.value === 'disable';
+        button.disabled = true;
+        PostAction('update_cell', cellId);
+    }
 </script>
 
 

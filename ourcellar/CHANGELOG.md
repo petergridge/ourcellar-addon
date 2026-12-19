@@ -1,0 +1,16 @@
+# Changelog
+
+## 1.1.1
+
+- The rack pick view now opens the single active pick list automatically; the pick-list selection box is no longer required.
+- If another device has already completed a pick list or supplied a bottle, HA Cellar refreshes the view with a friendly message instead of showing an authorization error.
+- Pick requests are tied to the list shown on the originating device, preventing a stale page from acting on a replacement bottle.
+- Rack configuration now uses direct click modes for one bottle, two bottles, or disabled cells, removing the per-cell popup.
+
+## 1.1.0
+
+- Added a new-user guide covering rack creation, product and purchase entry, bottle allocation, pick lists, and drinking or returning wine.
+
+## 1.0.64
+
+- Full Access and Admin users can either pick a bottle immediately or add it to the current pick list from Inventory.
