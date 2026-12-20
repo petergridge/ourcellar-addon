@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.8
+
+- Reduced the spacing between rack cells for a more compact view.
+
 ## 1.1.7
 
 - Product searches include style descriptions, including dessert wine terms.

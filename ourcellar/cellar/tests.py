@@ -1867,8 +1867,8 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.client.get("/cellar/r")
 
 		inventory_page = self.client.get("/cellar/inventory/list/")
-		self.assertContains(inventory_page, "border-spacing: 3px")
-		self.assertContains(inventory_page, "width: 28px")
+		self.assertContains(inventory_page, "border-spacing: 2px")
+		self.assertContains(inventory_page, "width: 24px")
 		inventory_cell = next(cell for cell in inventory_page.context["cells"] if cell.pk == location.pk)
 		self.assertEqual(inventory_cell.inventory.product_id, inventory_cell.inventory2.product_id)
 		self.assertTrue(inventory_cell.grouped_display)
