@@ -708,7 +708,8 @@ class DefaultCellarBootstrapTests(TestCase):
 		default_page = self.client.get("/cellar/request/pick/")
 		self.assertEqual(default_page.context["request_pk"], pick_list.pk)
 		self.assertNotContains(default_page, 'id="RequestSelect"')
-		self.assertContains(default_page, 'class="rack-slot active pick-highlight"')
+		self.assertContains(default_page, 'class="rack-slot active grouped-slot pick-highlight"')
+		self.assertContains(default_page, 'data-pick-slots="2"')
 		pick_url = f"/cellar/request/pick/{pick_list.pk}/"
 		page = self.client.get(pick_url, {"rack": first_rack.pk})
 		self.assertContains(page, f'/cellar/rack/set/{second_rack.pk}/?next={pick_url}')
@@ -716,8 +717,8 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertEqual(response.status_code, 200)
 		self.assertEqual(self.client.session["rack"], second_rack.pk)
 		location = Location.objects.get(rack=second_rack, row=1, column=1)
-		self.assertContains(response, f'id="slot-{location.pk}-2"')
-		self.assertContains(response, 'class="rack-slot active pick-highlight"')
+		self.assertContains(response, 'class="rack-slot active grouped-slot pick-highlight"')
+		self.assertContains(response, 'data-pick-slots="2"')
 		self.assertContains(response, "animation: pick-location-pulse 1.5s ease-in-out infinite")
 		self.assertContains(response, "@media (prefers-reduced-motion: reduce)")
 
@@ -1725,9 +1726,8 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertEqual(rack_page.status_code, 200)
 		self.assertEqual(self.client.session["rack"], target_rack.pk)
 		self.assertContains(rack_page, 'class="cell-pair inventory-cell"')
-		self.assertContains(rack_page, 'class="rack-slot active pick-highlight"')
-		self.assertContains(rack_page, f'id="slot-{location.pk}-2"')
-		self.assertNotContains(rack_page, f'id="slot-{location.pk}-1"')
+		self.assertContains(rack_page, 'class="rack-slot active grouped-slot pick-highlight"')
+		self.assertContains(rack_page, 'data-pick-slots="2"')
 		self.assertEqual(rack_page.context["request_pk"], pick_list.pk)
 		self.assertNotContains(rack_page, 'id="RequestSelect"')
 		self.assertEqual(self.client.get(f"/cellar/request/pick/{pick_list.pk}/?rack={rack.pk}").status_code, 404)
@@ -1784,6 +1784,60 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertEqual(len(response.context["inventory2"].rows), 7)
 		self.assertFalse(hasattr(response.context["inventory2"], "page"))
 		self.assertContains(response, f'href="/cellar/request/pick/{pick_list.pk}/?rack={rack.pk}"', count=8)
+
+	def test_rack_views_group_identical_bottles_and_preserve_distinct_slots(self):
+		owner = User.objects.create_user(username="grouped-rack-bottles-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
+		style = Style.objects.create(name="Grouped Bottle Style", cellar=cellar)
+		product = Product.objects.create(cellar=cellar, name="Grouped Bottle Wine", style=style)
+		pick_list = Request.objects.create(cellar=cellar)
+		first_bottle = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.RESERVED, request=pick_list)
+		second_bottle = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.RESERVED, request=pick_list)
+		location = Location.objects.get(rack=rack, row=1, column=1)
+		location.inventory = first_bottle
+		location.inventory2 = second_bottle
+		location.save(update_fields=["inventory", "inventory2"])
+		RequestInventory.objects.create(request=pick_list, location=location, inventory=first_bottle)
+		RequestInventory.objects.create(request=pick_list, location=location, inventory=second_bottle)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+
+		inventory_page = self.client.get("/cellar/inventory/list/")
+		inventory_cell = next(cell for cell in inventory_page.context["cells"] if cell.pk == location.pk)
+		self.assertEqual(inventory_cell.inventory.product_id, inventory_cell.inventory2.product_id)
+		self.assertTrue(inventory_cell.grouped_display)
+		self.assertContains(inventory_page, 'class="rack-slot active grouped-slot" title="2 bottle(s) of Grouped Bottle Wine-2020"')
+		self.assertContains(inventory_page, ">2</span>")
+
+		pick_page = self.client.get(f"/cellar/request/pick/{pick_list.pk}/")
+		self.assertContains(pick_page, 'class="rack-slot active grouped-slot pick-highlight"')
+		self.assertContains(pick_page, 'data-pick-slots="1,2"')
+		self.assertContains(pick_page, "ChooseGroupedPick")
+		self.assertContains(pick_page, "Pick position ${slot}")
+
+		location.inventory2 = None
+		location.save(update_fields=["inventory2"])
+		one_bottle_inventory_page = self.client.get("/cellar/inventory/list/")
+		self.assertContains(one_bottle_inventory_page, 'class="rack-slot active grouped-slot" title="1 bottle(s) of Grouped Bottle Wine-2020"')
+		self.assertContains(one_bottle_inventory_page, ">1</span>")
+		one_bottle_page = self.client.get(f"/cellar/request/pick/{pick_list.pk}/")
+		self.assertContains(one_bottle_page, 'class="rack-slot active grouped-slot pick-highlight"')
+		self.assertContains(one_bottle_page, 'data-pick-slots="1"')
+		self.assertContains(one_bottle_page, ">1</button>")
+
+		other_product = Product.objects.create(cellar=cellar, name="Different Rack Wine", style=style)
+		other_bottle = Inventory.objects.create(cellar=cellar, product=other_product, status=Inventory.RESERVED, request=pick_list)
+		location.inventory2 = other_bottle
+		location.save(update_fields=["inventory2"])
+		RequestInventory.objects.create(request=pick_list, location=location, inventory=other_bottle)
+		distinct_inventory_page = self.client.get("/cellar/inventory/list/")
+		self.assertContains(distinct_inventory_page, 'class="rack-slot active"', count=2)
+		self.assertNotContains(distinct_inventory_page, 'class="rack-slot active grouped-slot"')
+		distinct_page = self.client.get(f"/cellar/request/pick/{pick_list.pk}/")
+		self.assertContains(distinct_page, 'class="rack-slot active pick-highlight"', count=2)
+		self.assertNotContains(distinct_page, 'class="rack-slot active grouped-slot pick-highlight"')
 
 	def test_add_reservation_uses_active_pick_list_and_closes_when_complete(self):
 		owner = User.objects.create_user(username="reservation-flow-user")
@@ -1871,9 +1925,8 @@ class DefaultCellarBootstrapTests(TestCase):
 		rack_response = self.client.get(f"/cellar/request/pick/{request_record.pk}/?rack={rack.pk}")
 		self.assertEqual(rack_response.status_code, 200)
 		self.assertContains(rack_response, "Reservation Wine")
-		self.assertContains(rack_response, f'id="slot-{location.pk}-1"')
-
-		self.assertContains(rack_response, f'id="slot-{location.pk}-2"')
+		self.assertContains(rack_response, 'class="rack-slot active grouped-slot pick-highlight"')
+		self.assertContains(rack_response, 'data-pick-slots="1,2"')
 		allocation_response = self.client.post(
 			f"/cellar/rackproduct/{location.pk}/",
 			data=f'{{"payload": {{"product_pk": {product.pk}, "slot": 2, "action": "unrack"}}}}',

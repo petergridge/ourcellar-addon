@@ -85,6 +85,9 @@
                                 data-bs-toggle="modal"
                                 data-bs-target="#infoModal"
                                 onclick="Info('{{ cell.id }}', '{{ request.user.id }}')">
+                                {% if cell.grouped_display %}
+                                    <span class="rack-slot active grouped-slot" title="{{ cell.display_bottle_count }} bottle(s) of {{ cell.display_bottle.product }}" style="background-color: {{ cell.display_bottle.product.style.colour }}">{{ cell.display_bottle_count }}</span>
+                                {% else %}
                                 {% for slot_inventory in cell.inventories %}
                                     {% if slot_inventory %}
                                     <span id="slot-{{ cell.id }}-{{ forloop.counter }}" class="rack-slot active" title="{{ slot_inventory.product }}" style="background-color: {{ slot_inventory.product.style.colour }}"></span>
@@ -92,6 +95,7 @@
                                     <span id="slot-{{ cell.id }}-{{ forloop.counter }}" class="rack-slot unused" title="Empty bottle position"></span>
                                     {% endif %}
                                 {% endfor %}
+                                {% endif %}
                             </div>
                     {% else %}
                         <td  >

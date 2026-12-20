@@ -305,11 +305,10 @@ class CellarUserUpdateView(LoginRequiredMixin,UserPassesTestMixin,UpdateView):
         anonymous_or_real(self.request)
         return has_access2(app_name, security, self.request.user)
 
-    def get_form_kwargs(self, *args, **kwargs):
         kwargs = super(CellarUserUpdateView, self).get_form_kwargs(*args, **kwargs)
         kwargs['request'] = self.request
         return kwargs
- 
+
     def form_valid(self, form):
         self.object = form.save()
         anonymous_or_real(self.request)
@@ -671,6 +670,24 @@ class RackPick(LoginRequiredMixin,UserPassesTestMixin,TemplateView):
                 'inventory2__product__style',
             ).all(). \
                     filter(rack_id=rack_pk).order_by('-row','column')
+        for cell in cell_inventory:
+            occupied = [
+                (slot, inventory)
+                for slot, inventory in enumerate(cell.inventories, start=1)
+                if inventory is not None
+            ]
+            same_product_pair = (
+                len(occupied) == 2
+                and occupied[0][1].product_id == occupied[1][1].product_id
+            )
+            cell.pick_grouped = len(occupied) == 1 or same_product_pair
+            cell.pick_group_count = len(occupied)
+            cell.pick_target_slots = [
+                slot for slot, inventory in occupied
+                if request_pk
+                and str(inventory.request_id) == str(request_pk)
+                and inventory.status == models.Inventory.RESERVED
+            ]
         context = {
             'cells': cell_inventory,
             'request_pk': request_pk,
@@ -727,6 +744,13 @@ def RackInventoryView(request):
     columns = qs.aggregate(Max('column'))['column__max']
     cell_inventory = models.Location.objects.prefetch_related('inventory').all(). \
                     filter(rack_id=rack_pk).order_by('-row','column')
+    for cell in cell_inventory:
+        occupied = [inventory for inventory in cell.inventories if inventory is not None]
+        cell.grouped_display = len(occupied) == 1 or (
+            len(occupied) == 2 and occupied[0].product_id == occupied[1].product_id
+        )
+        cell.display_bottle_count = len(occupied)
+        cell.display_bottle = occupied[0] if occupied else None
     active_pick_list = models.Request.objects.filter(
         cellar_id=request.session.get('cellar'),
         active=True,

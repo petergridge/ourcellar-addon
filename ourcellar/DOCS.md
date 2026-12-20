@@ -40,6 +40,11 @@ For each rack:
    occupied. HA Cellar will politely refuse and save you from inventing a
    bottle-shaped space that does not exist.
 
+Rack views show one bottle marker with a `1` for a single occupied position, or
+one marker with a `2` when both positions contain the same product. In Pick
+view, choose either numbered position when picking a grouped pair. Two different
+products in one cell continue to appear as separate bottle slots.
+
 Rows and columns are labels for rack locations. A bottle in row 2, column 3 is
 always easier to find than one described as "somewhere near the good one."
 
@@ -77,6 +82,12 @@ Reality remains responsible for that last metre.
 
 Use **Unrack** when moving an in-stock bottle out of the rack without consuming
 it. The bottle returns to unracked inventory.
+
+When a cell holds one bottle, the rack view shows a single bottle marker with
+`1`. When both positions hold the same product, they appear as one marker with
+`2`. In Pick view, choosing a grouped pair opens a position chooser so you can
+pick either physical bottle. Cells holding different products continue to show
+both positions separately.
 
 ### 6. Find and reserve bottles
 

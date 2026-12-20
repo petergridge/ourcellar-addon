@@ -108,6 +108,21 @@
             {% if cell.active %}
                 <td>
                     <div class="cell-pair{% if cell.inventory or cell.inventory2 %} inventory-cell{% endif %}{% if cell.capacity == 1 %} single-capacity{% endif %}">
+                        {% if cell.pick_grouped %}
+                            {% if cell.pick_target_slots %}
+                                <button type="button" class="rack-slot active grouped-slot pick-highlight"
+                                    id="slot-{{ cell.id }}-grouped"
+                                    data-pick-slots="{{ cell.pick_target_slots|join:',' }}"
+                                    style="background-color: {% if cell.inventory %}{{ cell.inventory.product.style.colour }}{% else %}{{ cell.inventory2.product.style.colour }}{% endif %}"
+                                    title="{{ cell.pick_group_count }} bottle(s) of {% if cell.inventory %}{{ cell.inventory.product }}{% else %}{{ cell.inventory2.product }}{% endif %}; select a position to pick"
+                                    aria-label="Pick one of {{ cell.pick_group_count }} identical bottle(s) of {% if cell.inventory %}{{ cell.inventory.product }}{% else %}{{ cell.inventory2.product }}{% endif %}; select a bottle position"
+                                    onclick="ChooseGroupedPick('{{ cell.id }}', '{{ request.user.id }}', this.dataset.pickSlots, {{ request_pk }}, this)">{{ cell.pick_group_count }}</button>
+                            {% else %}
+                                <span class="rack-slot nofocus grouped-slot"
+                                    title="{{ cell.pick_group_count }} bottle(s) of {% if cell.inventory %}{{ cell.inventory.product }}{% else %}{{ cell.inventory2.product }}{% endif %}"
+                                    style="background-color: {% if cell.inventory %}{{ cell.inventory.product.style.colour }}{% else %}{{ cell.inventory2.product.style.colour }}{% endif %}">{{ cell.pick_group_count }}</span>
+                            {% endif %}
+                        {% else %}
                         {% for slot_inventory in cell.inventories %}
                             {% if slot_inventory and request_pk and slot_inventory.request_id|slugify == request_pk|slugify and slot_inventory.status == 'R' %}
                                 <button type="button" class="rack-slot active pick-highlight"
@@ -122,6 +137,7 @@
                                 <span class="rack-slot unused" title="Empty bottle position"></span>
                             {% endif %}
                         {% endfor %}
+                        {% endif %}
                     </div>
                 </td>
             {% else %}
@@ -139,9 +155,47 @@
     </table>
 </div>
 
+<div class="modal fade" id="pickBottleChoiceModal" tabindex="-1" aria-labelledby="pickBottleChoiceTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title fs-5" id="pickBottleChoiceTitle">Choose bottle position</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p>These bottles are the same product. Which position are you picking?</p>
+                <div id="pickBottleChoices" class="d-grid gap-2"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
 {% endblock content %}
 {% block script %}
 <script> 
+
+        function ChooseGroupedPick(cell, user, slots, pickList, groupedButton) {
+                const availableSlots = slots.split(',').filter(Boolean).map(Number);
+                if (availableSlots.length === 1) {
+                        Toggle(cell, user, availableSlots[0], pickList, groupedButton, true);
+                        return;
+                }
+
+                const choices = document.getElementById('pickBottleChoices');
+                choices.replaceChildren();
+                for (const slot of availableSlots) {
+                        const button = document.createElement('button');
+                        button.type = 'button';
+                        button.className = 'btn btn-outline-primary';
+                        button.textContent = `Pick position ${slot}`;
+                        button.addEventListener('click', () => {
+                                bootstrap.Modal.getOrCreateInstance(document.getElementById('pickBottleChoiceModal')).hide();
+                                Toggle(cell, user, slot, pickList, groupedButton, true);
+                        });
+                        choices.append(button);
+                }
+                bootstrap.Modal.getOrCreateInstance(document.getElementById('pickBottleChoiceModal')).show();
+        }
 
     // function getCookie(name) {
     //     var cookieValue = null;
@@ -161,8 +215,8 @@
     // var csrftoken = getCookie('csrftoken');
 
      // Toggle the cell and send AJAX call to update the DB
-    async function Toggle(cell,user,slot,pickList) {
-        const slotElement = document.getElementById(`slot-${cell}-${slot}`);
+    async function Toggle(cell,user,slot,pickList,slotOverride=null,reloadAfterPick=false) {
+        const slotElement = slotOverride || document.getElementById(`slot-${cell}-${slot}`);
         if (!slotElement || !slotElement.classList.contains('active')) return;
 
         try {
@@ -193,6 +247,10 @@
             slotElement.classList.add('unused');
             slotElement.classList.remove('pick-highlight');
             slotElement.disabled = true;
+                if (reloadAfterPick) {
+                    window.location.reload();
+                    return;
+                }
         } catch (error) {
             console.error(error);
             showToast(error.message || 'The bottle could not be picked.', 'danger');

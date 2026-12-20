@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.5
+
+- Rack views collapse a lone bottle to one counted marker and identical bottle pairs to a single marker showing `2`.
+- Picking a grouped pair lets you choose either physical position; cells with different products remain split.
+
 ## 1.1.4
 
 - Read Only users no longer see pick-list actions in the Inventory view.

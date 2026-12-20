@@ -187,14 +187,24 @@
     }
 
     .nav-tabs {
-      flex-wrap: nowrap;
-      overflow-x: auto;
+      flex-wrap: wrap;
       border-bottom-color: var(--ha-border);
-      scrollbar-width: thin;
     }
 
     .nav-tabs .nav-item {
       flex: 0 0 auto;
+    }
+
+    .rack-selector .nav-tabs {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+
+    .rack-selector .nav-tabs::-webkit-scrollbar {
+      display: none;
     }
 
     .nav-tabs .nav-link {
@@ -527,6 +537,20 @@
     .rack .single-capacity .rack-slot {
       flex-basis: 22px;
       width: 22px;
+    }
+
+    .rack .grouped-slot {
+      position: relative;
+      flex-basis: 22px;
+      width: 22px;
+      font-size: 0.68rem;
+      font-weight: 700;
+      line-height: 20px;
+      text-align: center;
+    }
+
+    .rack button.grouped-slot {
+      padding: 0;
     }
 
     .rack button.rack-slot {
