@@ -226,6 +226,10 @@ Products and Inventory and add available bottles to a pick list; management,
 editing, un-racking, and archive actions remain unavailable. Full Access and
 Admin users can either pick a bottle immediately or add it to a pick list.
 
+Stocktake exports include each unracked bottle with `Unracked` in the Rack
+column and blank row/column values. Insurance exports count unracked, in-stock,
+and reserved bottles, grouped by product.
+
 The sidebar uses Home Assistant ingress. Port 8000 is also available on the
 local network; do not expose it directly to the internet.
 For local access, include the hostname or IP address used by your browser in

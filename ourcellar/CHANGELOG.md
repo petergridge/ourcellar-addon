@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.6
+
+- Stocktake now includes unracked bottles with an `Unracked` location label.
+- Insurance totals now count all unracked, in-stock, and reserved bottles.
+
 ## 1.1.5
 
 - Rack views collapse a lone bottle to one counted marker and identical bottle pairs to a single marker showing `2`.

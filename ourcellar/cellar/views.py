@@ -1652,15 +1652,38 @@ def StocktakeCSVExport(request):
 
     writer = csv.writer(response)
     writer.writerow(header)
-    qs = models.InventoryLocation.objects. \
-        prefetch_related(). \
-        filter(cellar_id=request.session.get('cellar'), \
-              inventory__status__in = ('U','I','R')). \
-        order_by( 'location__rack__name', 'location__row', 'location__column'). \
-        values_list('cellar__name','inventory__product__name','inventory__product__year', 'location__rack__name', 'location__row', 'location__column')
-    
-    for r in qs:
-        writer.writerow(r)
+    inventory = models.Inventory.objects.filter(
+        cellar_id=request.session.get('cellar'),
+        status__in=(models.Inventory.UNRACKED, models.Inventory.INSTOCK, models.Inventory.RESERVED),
+    ).select_related('cellar', 'product').prefetch_related(
+        'location_inventory__rack',
+        'location_inventory2__rack',
+    )
+
+    rows = []
+    for bottle in inventory:
+        location = None
+        if bottle.status != models.Inventory.UNRACKED:
+            location = next(iter(bottle.location_inventory.filter(rack__active=True)), None)
+            if location is None:
+                location = next(iter(bottle.location_inventory2.filter(rack__active=True)), None)
+        rack_name = location.rack.name if location else 'Unracked'
+        row = location.row if location else ''
+        column = location.column if location else ''
+        rows.append((
+            rack_name,
+            row if row != '' else -1,
+            column if column != '' else -1,
+            bottle.cellar.name,
+            bottle.product.name,
+            bottle.product.year,
+            rack_name,
+            row,
+            column,
+        ))
+
+    for row in sorted(rows, key=lambda item: item[:3]):
+        writer.writerow(row[3:])
 
     return response
 
@@ -1676,13 +1699,23 @@ def InsuranceCSVExport(request):
 
     writer = csv.writer(response)
     writer.writerow(header)
-    qs = models.InventoryLocation.objects. \
-        prefetch_related(). \
-        values ('cellar','inventory__product__id'). \
-        annotate(product_count=Count('inventory__product__id')). \
-        filter(cellar_id=request.session.get('cellar'), \
-              inventory__status__in = ('U','I','R')). \
-        values_list('cellar__name','inventory__product__name','inventory__product__year','product_count', 'inventory__product__current_value')
+    qs = models.Inventory.objects.filter(
+        cellar_id=request.session.get('cellar'),
+        status__in=(models.Inventory.UNRACKED, models.Inventory.INSTOCK, models.Inventory.RESERVED),
+    ).values(
+        'cellar__name',
+        'product__name',
+        'product__year',
+        'product__current_value',
+    ).annotate(product_count=Count('pk')).order_by(
+        'product__name', 'product__year',
+    ).values_list(
+        'cellar__name',
+        'product__name',
+        'product__year',
+        'product_count',
+        'product__current_value',
+    )
     
     for r in qs:
         output = list(r)

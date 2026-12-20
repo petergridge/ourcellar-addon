@@ -1,3 +1,4 @@
+import csv
 import json
 from importlib import import_module
 from pathlib import Path
@@ -516,6 +517,51 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.client.force_login(regular)
 		self.assertEqual(self.client.get(f"/help/role/{admin_role.pk}/").status_code, 403)
 		self.assertTrue(UserRole.objects.get(user=regular, role__name="Full Access", role__namespace="cellar").active)
+
+	def test_stocktake_and_insurance_exports_include_unracked_inventory(self):
+		owner = User.objects.create_superuser(
+			username="unracked-export-admin",
+			email="unracked-export@example.com",
+			password="test-password",
+		)
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
+		style = Style.objects.create(name="Unracked Export Style", cellar=cellar)
+		product = Product.objects.create(
+			cellar=cellar,
+			name="Unracked Export Wine",
+			year=2022,
+			style=style,
+			current_value="12.50",
+		)
+		unracked = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.UNRACKED)
+		in_stock = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.INSTOCK)
+		reserved = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.RESERVED)
+		first_location = Location.objects.get(rack=rack, row=1, column=1)
+		first_location.inventory = in_stock
+		first_location.save(update_fields=["inventory"])
+		second_location = Location.objects.create(rack=rack, row=1, column=2)
+		second_location.inventory2 = reserved
+		second_location.save(update_fields=["inventory2"])
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		admin_role = Role.objects.get(name="Admin", namespace="cellar")
+		self.client.get(f"/help/role/{admin_role.pk}/")
+
+		stocktake_rows = list(csv.reader(self.client.get("/cellar/inventory/stocktake/").content.decode().splitlines()))
+		self.assertEqual(len(stocktake_rows), 4)
+		unracked_rows = [row for row in stocktake_rows[1:] if row[3] == "Unracked"]
+		self.assertEqual(len(unracked_rows), 1, stocktake_rows)
+		self.assertEqual(unracked_rows[0][1:3], ["Unracked Export Wine", "2022"])
+		self.assertEqual(unracked_rows[0][4:], ["", ""])
+		self.assertTrue(any(row[3] == rack.name for row in stocktake_rows[1:]))
+
+		insurance_rows = list(csv.reader(self.client.get("/cellar/inventory/insurance/").content.decode().splitlines()))
+		self.assertEqual(len(insurance_rows), 2)
+		self.assertEqual(insurance_rows[1][1:4], ["Unracked Export Wine", "2022", "3"])
+		self.assertEqual(insurance_rows[1][4:], ["12.50", "37.50"])
+		self.assertTrue(Inventory.objects.filter(pk=unracked.pk, status=Inventory.UNRACKED).exists())
 
 	def test_promoting_user_to_staff_adds_admin_without_changing_active_role(self):
 		user = User.objects.create_user(username="promoted-admin-user")
