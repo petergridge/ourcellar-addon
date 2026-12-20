@@ -32,6 +32,16 @@
       data-bs-recordpath="{% url 'cellar:product-delete' record.id %}">Archive Product</button>
     {% endif %}
   </div>
+  {% if record.unracked > 0 %}
+  <form class="mt-3" action="{% url 'cellar:product-use-unracked' record.id %}" method="post" onsubmit="return confirm('Mark the selected unracked bottles as used?')">
+    {% csrf_token %}
+    <label class="form-label" for="use-unracked-volume-{{ record.id }}">Unracked bottles to mark used</label>
+    <div class="input-group input-group-sm">
+      <input id="use-unracked-volume-{{ record.id }}" class="form-control" type="number" name="volume" min="1" max="{{ record.unracked }}" value="1" required>
+      <button type="submit" class="btn btn-outline-primary">Mark used</button>
+    </div>
+  </form>
+  {% endif %}
   {% endif %}
   {% if record.instock > 0 %}
   <form class="product-reserve-form mt-3" data-product-id="{{ record.id }}" data-user-id="{{ request.user.id }}">

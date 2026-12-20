@@ -7,8 +7,8 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin,UserPassesTestMixin
 from django.contrib.auth.models import User, Group
 from django.db import transaction
-from django.db.models import Count, Q, Max, F, Sum
-from django.http import Http404, HttpResponse,HttpResponseRedirect,HttpResponseBadRequest, JsonResponse
+from django.db.models import Count, Q, Max, F, Sum, Prefetch, Exists, OuterRef
+from django.http import Http404, HttpResponse,HttpResponseRedirect,HttpResponseBadRequest, HttpResponseForbidden, JsonResponse
 from django.shortcuts import render, get_object_or_404, redirect
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -1383,6 +1383,59 @@ def close_pick_list_if_complete(pick_list):
 
 
 @login_required(login_url='/')
+@require_POST
+@transaction.atomic
+def ProductUseUnrackedView(request, pk):
+    role = getattr(request, 'active_cellar_role', None)
+    if not role or not (role.name == 'Full Access' or (role.name == 'Admin' and request.user.is_staff)):
+        return HttpResponseForbidden('Full access is required.')
+
+    cellar = get_object_or_404(
+        models.Cellar.objects.filter(
+            Q(owner=request.user) | Q(cellaruser_cellar__user=request.user, cellaruser_cellar__active=True),
+        ).distinct(),
+        pk=request.session.get('cellar'),
+    )
+    product = get_object_or_404(models.Product, pk=pk, cellar=cellar, active=True)
+    try:
+        volume = int(request.POST.get('volume', ''))
+    except (TypeError, ValueError):
+        volume = 0
+    if volume < 1:
+        messages.error(request, 'Choose at least one bottle.')
+        return redirect('cellar:product-list')
+
+    available = models.Inventory.objects.filter(
+        cellar=cellar,
+        product=product,
+        status=models.Inventory.UNRACKED,
+        request__isnull=True,
+    ).exclude(
+        Q(location_inventory__isnull=False) | Q(location_inventory2__isnull=False),
+    ).order_by('pk')
+    if volume > available.count():
+        messages.error(request, 'Not enough unracked bottles are available.')
+        return redirect('cellar:product-list')
+    bottles = list(available.select_for_update()[:volume])
+    if len(bottles) != volume:
+        messages.error(request, 'Not enough unracked bottles are available.')
+        return redirect('cellar:product-list')
+
+    pick_list = models.Request.objects.create(cellar=cellar, active=False)
+    actioned_at = timezone.now()
+    for bottle in bottles:
+        bottle.status = models.Inventory.SUPPLIED
+        bottle.request = pick_list
+        bottle.last_actioned = actioned_at
+        bottle.last_actioned_by = request.user
+        bottle.save(update_fields=['status', 'request', 'last_actioned', 'last_actioned_by'])
+        models.RequestInventory.objects.create(request=pick_list, inventory=bottle)
+
+    messages.success(request, f'{volume} unracked bottle(s) marked used.')
+    return redirect('cellar:product-list')
+
+
+@login_required(login_url='/')
 @transaction.atomic
 def RequestProductView(request,pk):
     if not has_access2(app_name, 'product-list', request.user):
@@ -1804,16 +1857,46 @@ def UsageCSVExport(request):
 
     writer = csv.writer(response)
     writer.writerow(header)
-    qs = models.InventoryLocation.objects. \
-        prefetch_related(). \
-        filter(cellar_id=request.session.get('cellar'), \
-              inventory__status__in = ('S')). \
-        order_by( 'inventory__last_actioned'). \
-        values_list('cellar__name','inventory__product__name','inventory__product__year', 'location__rack__name', 'inventory__last_actioned')
-    
-    for r in qs:
-        output = list(r)
-        writer.writerow(output)
+    cellar = models.Cellar.objects.filter(pk=request.session.get('cellar')).first()
+    if cellar is None:
+        return response
+    legacy_locations = models.InventoryLocation.objects.filter(
+        inventory_id=OuterRef('pk'), cellar=cellar,
+    )
+    inventory = models.Inventory.objects.filter(
+        Q(cellar=cellar)
+        | Q(cellar__isnull=True, request__cellar=cellar)
+        | (Q(cellar__isnull=True) & Exists(legacy_locations)),
+        status=models.Inventory.SUPPLIED,
+    ).select_related('product').prefetch_related(
+        Prefetch(
+            'cart_inventory',
+            queryset=models.RequestInventory.objects.select_related('location__rack').order_by('pk'),
+            to_attr='pick_locations',
+        ),
+        Prefetch(
+            'location_inv',
+            queryset=models.InventoryLocation.objects.filter(
+                cellar=cellar, location__isnull=False,
+            ).select_related('location__rack').order_by('pk'),
+            to_attr='legacy_locations',
+        ),
+    ).order_by('last_actioned', 'pk')
+
+    for bottle in inventory:
+        pick_location = next((
+            item.location for item in bottle.pick_locations
+            if bottle.request_id and item.request_id == bottle.request_id and item.location_id
+        ), None)
+        if pick_location is None:
+            pick_location = next((item.location for item in bottle.legacy_locations), None)
+        writer.writerow([
+            cellar.name,
+            bottle.product.name,
+            bottle.product.year,
+            pick_location.rack.name if pick_location else '',
+            bottle.last_actioned,
+        ])
 
     return response
 

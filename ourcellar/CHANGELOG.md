@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.9
+
+- Fixed the Used export to include picked bottles until they are returned.
+- Added a product action to mark unracked bottles as used.
+
 ## 1.1.8
 
 - Reduced the spacing between rack cells for a more compact view.

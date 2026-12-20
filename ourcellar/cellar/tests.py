@@ -18,7 +18,7 @@ from django.contrib.auth.models import Group, User
 from cellar.bootstrap import create_default_cellar_and_rack, ensure_cellar_roles
 from cellar.vision import VisionConfigurationError, extract_product_from_image
 from cellar_project.ingress import IngressPrefixMiddleware
-from cellar.models import Cellar, CellarUser, CountryStateRegion, Inventory, Location, Product, Purchase, Rack, Request, RequestInventory, Style
+from cellar.models import Cellar, CellarUser, CountryStateRegion, Inventory, InventoryLocation, Location, Product, Purchase, Rack, Request, RequestInventory, Style
 from help.models import Function, Menu, MenuItem, Role, RoleFunction, UserRole
 
 # Create your tests here.
@@ -562,6 +562,87 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertEqual(insurance_rows[1][1:4], ["Unracked Export Wine", "2022", "3"])
 		self.assertEqual(insurance_rows[1][4:], ["12.50", "37.50"])
 		self.assertTrue(Inventory.objects.filter(pk=unracked.pk, status=Inventory.UNRACKED).exists())
+
+	def test_used_export_shows_picked_bottles_until_returned(self):
+		owner = User.objects.create_superuser(username="used-export-admin", password="test-password")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
+		style = Style.objects.create(name="Used Export Style", cellar=cellar)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		admin_role = Role.objects.get(name="Admin", namespace="cellar")
+		self.client.get(f"/help/role/{admin_role.pk}/")
+
+		old_rack = Rack.objects.create(cellar=cellar, name="Old Used Export Rack")
+		old_location = Location.objects.get(rack=old_rack, row=1, column=1)
+		old_request = Request.objects.create(cellar=cellar, active=False)
+		bottles = []
+		for column, name in enumerate(("Kept Picked", "Return Unracked", "Return Original"), start=1):
+			product = Product.objects.create(cellar=cellar, name=name, year=2020, style=style)
+			bottle = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.INSTOCK)
+			location, _ = Location.objects.get_or_create(rack=rack, row=1, column=column)
+			location.inventory = bottle
+			location.save(update_fields=["inventory"])
+			InventoryLocation.objects.create(cellar=cellar, location=location, inventory=bottle)
+			payload = {"slot": 1}
+			if column == 1:
+				RequestInventory.objects.create(request=old_request, location=old_location, inventory=bottle)
+			if column == 2:
+				reservation = self.client.post(
+					f"/cellar/request/product/{product.pk}/",
+					data=json.dumps({"payload": {"volume": 1}}),
+					content_type="application/json",
+					HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+				)
+				self.assertEqual(reservation.status_code, 200)
+				payload["request"] = reservation.json()["request_id"]
+			response = self.client.post(
+				f"/cellar/pick/{location.pk}/",
+				data=json.dumps({"payload": payload}),
+				content_type="application/json",
+				HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+			)
+			self.assertEqual(response.status_code, 200)
+			bottles.append(bottle)
+
+		orphan_product = Product.objects.create(cellar=cellar, name="Missing History", year=2021, style=style)
+		Inventory.objects.create(cellar=cellar, product=orphan_product, status=Inventory.SUPPLIED)
+		legacy_product = Product.objects.create(cellar=cellar, name="Legacy Location", year=2021, style=style)
+		legacy_bottle = Inventory.objects.create(product=legacy_product, status=Inventory.SUPPLIED)
+		legacy_location = Location.objects.get(rack=rack, row=1, column=1)
+		InventoryLocation.objects.create(cellar=cellar, location=legacy_location, inventory=legacy_bottle)
+		request_product = Product.objects.create(cellar=cellar, name="Legacy Pick List", year=2021, style=style)
+		legacy_request = Request.objects.create(cellar=cellar)
+		request_bottle = Inventory.objects.create(product=request_product, status=Inventory.SUPPLIED, request=legacy_request)
+		RequestInventory.objects.create(request=legacy_request, location=legacy_location, inventory=request_bottle)
+		RequestInventory.objects.create(request=legacy_request, location=legacy_location, inventory=request_bottle)
+		other_cellar = Cellar.objects.create(name="Other Used Export Cellar", owner=owner)
+		other_product = Product.objects.create(cellar=other_cellar, name="Other Cellar Wine", style=style)
+		Inventory.objects.create(cellar=other_cellar, product=other_product, status=Inventory.SUPPLIED)
+		Inventory.objects.create(cellar=cellar, product=other_product, status=Inventory.INSTOCK)
+
+		response = self.client.get("/cellar/inventory/used/")
+		self.assertEqual(response.status_code, 200)
+		rows = list(csv.reader(response.content.decode().splitlines()))
+		self.assertEqual(rows[0], ["Cellar", "Product", "Year", "Rack", "last_actioned"])
+		self.assertCountEqual([row[1] for row in rows[1:]], [
+			"Kept Picked", "Return Unracked", "Return Original", "Missing History", "Legacy Location", "Legacy Pick List",
+		])
+		for row in rows[1:]:
+			self.assertEqual(row[0], cellar.name)
+			self.assertEqual(row[3], "" if row[1] == "Missing History" else rack.name)
+			self.assertTrue(row[4])
+
+		for bottle, destination in zip(bottles[1:], ("unracked", "original")):
+			response = self.client.post(
+				f"/cellar/request/return/{bottle.pk}/", {"destination": destination},
+			)
+			self.assertEqual(response.status_code, 302)
+		rows = list(csv.reader(self.client.get("/cellar/inventory/used/").content.decode().splitlines()))
+		self.assertCountEqual([row[1] for row in rows[1:]], [
+			"Kept Picked", "Missing History", "Legacy Location", "Legacy Pick List",
+		])
 
 	def test_promoting_user_to_staff_adds_admin_without_changing_active_role(self):
 		user = User.objects.create_user(username="promoted-admin-user")
@@ -1267,6 +1348,140 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertContains(response, '>Unrack bottles</a>', count=2)
 		self.assertContains(response, '>List purchases</a>', count=2)
 		self.assertContains(response, '>Copy product</a>', count=2)
+
+	def test_product_action_marks_unracked_bottles_used_and_allows_return(self):
+		owner = User.objects.create_superuser(username="use-unracked-admin", password="test-password")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		style = Style.objects.create(name="Use Unracked Style", cellar=cellar)
+		product = Product.objects.create(cellar=cellar, name="Use Unracked Wine", style=style)
+		unracked = [Inventory.objects.create(cellar=cellar, product=product, status=Inventory.UNRACKED) for _ in range(3)]
+		in_stock = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.INSTOCK)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		page = self.client.get("/cellar/product/list/")
+		self.assertContains(page, f'action="/cellar/product/{product.pk}/use-unracked/"')
+		self.assertContains(page, "Mark used")
+
+		response = self.client.post(f"/cellar/product/{product.pk}/use-unracked/", {"volume": 2})
+		self.assertRedirects(response, "/cellar/product/list/", fetch_redirect_response=False)
+		for bottle in unracked:
+			bottle.refresh_from_db()
+		in_stock.refresh_from_db()
+		self.assertEqual([bottle.status for bottle in unracked], [Inventory.SUPPLIED, Inventory.SUPPLIED, Inventory.UNRACKED])
+		self.assertEqual(in_stock.status, Inventory.INSTOCK)
+		self.assertEqual(unracked[0].last_actioned_by_id, owner.pk)
+		pick_list = unracked[0].request
+		self.assertIsNotNone(pick_list)
+		self.assertFalse(pick_list.active)
+		self.assertEqual(unracked[1].request_id, pick_list.pk)
+		self.assertEqual(RequestInventory.objects.filter(request=pick_list, location__isnull=True).count(), 2)
+		self.assertContains(self.client.get(f"/cellar/request/{pick_list.pk}/"), "Use Unracked Wine")
+
+		admin_role = Role.objects.get(name="Admin", namespace="cellar")
+		self.client.get(f"/help/role/{admin_role.pk}/")
+		rows = list(csv.reader(self.client.get("/cellar/inventory/used/").content.decode().splitlines()))
+		self.assertEqual([row[1:4] for row in rows[1:]], [[product.name, str(product.year), ""], [product.name, str(product.year), ""]])
+		response = self.client.post(f"/cellar/request/return/{unracked[0].pk}/", {"destination": "unracked"})
+		self.assertEqual(response.status_code, 302)
+		rows = list(csv.reader(self.client.get("/cellar/inventory/used/").content.decode().splitlines()))
+		self.assertEqual(len(rows), 2)
+		self.assertEqual(Inventory.objects.filter(cellar=cellar, product=product, status=Inventory.UNRACKED).count(), 2)
+
+	def test_use_unracked_validates_quantity_and_preserves_active_pick_list(self):
+		owner = User.objects.create_user(username="use-unracked-validation-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
+		style = Style.objects.create(name="Use Unracked Validation Style", cellar=cellar)
+		product = Product.objects.create(cellar=cellar, name="Use Unracked Validation Wine", style=style)
+		unracked = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.UNRACKED)
+		incorrectly_racked = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.UNRACKED)
+		location = Location.objects.get(rack=rack, row=1, column=1)
+		location.inventory = incorrectly_racked
+		location.save(update_fields=["inventory"])
+		pick_list = Request.objects.create(cellar=cellar)
+		reserved = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.RESERVED, request=pick_list)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		url = f"/cellar/product/{product.pk}/use-unracked/"
+		self.assertEqual(self.client.get(url).status_code, 405)
+
+		for volume in ("", "0", "-1", "abc", "1.5", "2", "999999999999999999999999999"):
+			with self.subTest(volume=volume):
+				response = self.client.post(url, {"volume": volume}, follow=True)
+				self.assertEqual(response.status_code, 200)
+				self.assertContains(response, "Choose at least one bottle." if volume in ("", "0", "-1", "abc", "1.5") else "Not enough unracked bottles are available.")
+				unracked.refresh_from_db()
+				self.assertEqual(unracked.status, Inventory.UNRACKED)
+				self.assertEqual(Request.objects.filter(cellar=cellar).count(), 1)
+
+		self.assertEqual(self.client.post(url, {"volume": 1}).status_code, 302)
+		unracked.refresh_from_db()
+		incorrectly_racked.refresh_from_db()
+		reserved.refresh_from_db()
+		pick_list.refresh_from_db()
+		self.assertEqual(unracked.status, Inventory.SUPPLIED)
+		self.assertEqual(incorrectly_racked.status, Inventory.UNRACKED)
+		self.assertEqual(reserved.status, Inventory.RESERVED)
+		self.assertTrue(pick_list.active)
+		self.assertNotEqual(unracked.request_id, pick_list.pk)
+
+	def test_use_unracked_requires_permission_and_cellar_access(self):
+		owner = User.objects.create_user(username="use-unracked-permission-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		style = Style.objects.create(name="Use Unracked Permission Style", cellar=cellar)
+		product = Product.objects.create(cellar=cellar, name="Use Unracked Permission Wine", style=style)
+		bottle = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.UNRACKED)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		url = f"/cellar/product/{product.pk}/use-unracked/"
+		read_only_role = Role.objects.get(name="Read Only", namespace="cellar")
+		self.client.get(f"/help/role/{read_only_role.pk}/")
+		self.assertNotContains(self.client.get("/cellar/product/list/"), "Mark used")
+		self.assertEqual(self.client.post(url, {"volume": 1}).status_code, 403)
+		UserRole.objects.filter(user=owner, role__namespace="cellar").update(active=False)
+		self.assertEqual(self.client.post(url, {"volume": 1}).status_code, 403)
+
+		full_role = Role.objects.get(name="Full Access", namespace="cellar")
+		UserRole.objects.filter(user=owner, role=full_role).update(active=True)
+		other_owner = User.objects.create_user(username="use-unracked-other-user")
+		other_cellar = Cellar.objects.create(name="Use Unracked Other Cellar", owner=other_owner)
+		other_product = Product.objects.create(cellar=other_cellar, name="Other Unracked Wine", style=style)
+		other_bottle = Inventory.objects.create(cellar=other_cellar, product=other_product, status=Inventory.UNRACKED)
+		session = self.client.session
+		session["cellar"] = other_cellar.pk
+		session.save()
+		self.assertEqual(self.client.post(f"/cellar/product/{other_product.pk}/use-unracked/", {"volume": 1}).status_code, 404)
+		bottle.refresh_from_db()
+		other_bottle.refresh_from_db()
+		self.assertEqual(bottle.status, Inventory.UNRACKED)
+		self.assertEqual(other_bottle.status, Inventory.UNRACKED)
+
+	def test_use_unracked_requires_csrf_and_hides_unavailable_action(self):
+		owner = User.objects.create_user(username="use-unracked-csrf-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		style = Style.objects.create(name="Use Unracked CSRF Style", cellar=cellar)
+		product = Product.objects.create(cellar=cellar, name="Use Unracked CSRF Wine", style=style)
+		empty_product = Product.objects.create(cellar=cellar, name="Empty CSRF Wine", style=style)
+		bottle = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.UNRACKED)
+		client = Client(enforce_csrf_checks=True)
+		client.force_login(owner)
+		page = client.get("/cellar/product/list/")
+		self.assertContains(page, f'id="use-unracked-volume-{product.pk}"')
+		self.assertNotContains(page, f'id="use-unracked-volume-{empty_product.pk}"')
+		url = f"/cellar/product/{product.pk}/use-unracked/"
+		self.assertEqual(client.post(url, {"volume": 1}).status_code, 403)
+		csrf_token = client.cookies["csrftoken"].value
+		self.assertEqual(client.post(url, {"volume": 1}, HTTP_X_CSRFTOKEN=csrf_token).status_code, 302)
+		bottle.refresh_from_db()
+		self.assertEqual(bottle.status, Inventory.SUPPLIED)
+		product.active = False
+		product.save(update_fields=["active"])
+		self.assertNotContains(client.get("/cellar/product/list/archived"), f'id="use-unracked-volume-{product.pk}"')
+		self.assertEqual(client.post(url, {"volume": 1}, HTTP_X_CSRFTOKEN=csrf_token).status_code, 404)
 
 	def test_product_popup_archive_and_restore(self):
 		owner = User.objects.create_user(username="product-popup-archive-user")

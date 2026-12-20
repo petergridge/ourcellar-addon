@@ -42,6 +42,7 @@ urlpatterns = [
     url(r'^product/list/archived$', views.ProductFilterExListView.as_view(), name="product-list-archived" ),
     url(r'^product/add/$', views.ProductCreateView.as_view(), name="product-add" ),
     url(r'^product/analyze-label/$', views.ProductLabelAnalyzeView, name="product-label-analyze" ),
+    url(r'^product/(?P<pk>[0-9]+)/use-unracked/$', views.ProductUseUnrackedView, name="product-use-unracked" ),
     url(r'^product/(?P<pk>[0-9]+)/$', views.ProductUpdateView.as_view(), name="product-update" ),
     url(r'^product/restore/(?P<pk>[0-9]+)/$', views.ProductRestoreView.as_view(), name="product-restore" ),
     url(r'^product/delete/(?P<pk>[0-9]+)/$', views.ProductDeleteView.as_view(), name="product-delete" ),
