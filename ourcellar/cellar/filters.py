@@ -2,6 +2,7 @@ from django.db.models import Q
 import django_filters
 import cellar.models
 import itertools
+import re
 
 class ProductFilter(django_filters.FilterSet):
     class Meta:
@@ -11,7 +12,10 @@ class ProductFilter(django_filters.FilterSet):
         
 class ProductFilterEx(django_filters.FilterSet):
     ex = django_filters.CharFilter(label='', method='filter_ex')
-    search_fields = ['name', 'year', 'vinyard', 'csr__country', 'csr__state', 'csr__region', 'style__name']
+    search_fields = [
+        'name', 'year', 'vinyard', 'csr__country', 'csr__state', 'csr__region',
+        'style__name', 'style__description',
+    ]
 
     def filter_ex(self, qs, name, value):
         if value:
@@ -40,7 +44,11 @@ class ProductFilterEx(django_filters.FilterSet):
                 for perm in perms:
                     q_part = Q()
                     for p in perm:
-                        q_part = q_part & Q(**{p[0]+'__icontains': p[1]})
+                        term = Q(**{p[0]+'__icontains': p[1]})
+                        alternative = re.sub(r'\bdesert\b', 'dessert', p[1], flags=re.IGNORECASE)
+                        if alternative != p[1]:
+                            term |= Q(**{p[0]+'__icontains': alternative})
+                        q_part = q_part & term
                     q_totals = q_totals | q_part
 
             qs = qs.filter(q_totals)

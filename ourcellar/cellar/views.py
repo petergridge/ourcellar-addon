@@ -1542,28 +1542,96 @@ def RequestContinueView (request):
         return redirect(reverse("cellar:request-list"))
 
 @login_required(login_url='/')
+@transaction.atomic
 def RequestInventoryReturnView(request,pk):
-    # update the inventory row to returned
+    inv = get_object_or_404(
+        models.Inventory.objects.select_for_update().select_related('product'),
+        pk=pk,
+    )
+    if inv.status == models.Inventory.SUPPLIED and request.method == 'GET':
+        request_inventory = models.RequestInventory.objects.filter(
+            inventory=inv,
+            request_id=inv.request_id,
+        ).select_related('location__rack').first()
+        original_location = request_inventory.location if request_inventory else None
+        original_cell_available = bool(
+            original_location
+            and original_location.active
+            and original_location.rack.active
+            and (
+                original_location.inventory_id is None
+                or (original_location.capacity == 2 and original_location.inventory2_id is None)
+            )
+        )
+        return render(request, 'cellar/request_return.html', {
+            'inventory': inv,
+            'original_location': original_location,
+            'original_cell_available': original_cell_available,
+        })
 
-    inv = get_object_or_404(models.Inventory, pk=pk)
-    request_pk = inv.request.pk
+    if request.method != 'POST' and inv.status == models.Inventory.SUPPLIED:
+        return HttpResponseBadRequest('Invalid return action')
+
+    request_pk = inv.request_id
+    if request_pk is None:
+        return HttpResponseBadRequest('Bottle has no pick-list history')
     newinv = copy(inv)
     newinv.request = None
     newinv.last_actioned_by = None
     newinv.pk = None
-    if inv.status == 'S': #supplied
-        inv.status = 'E' #returned
+    if inv.status == models.Inventory.SUPPLIED:
+        destination = request.POST.get('destination')
+        if destination not in ('original', 'unracked'):
+            return HttpResponseBadRequest('Select where to return the bottle')
+        inv.status = models.Inventory.RETURNED
         inv.last_actioned_by = request.user
-        newinv.status = 'U' #unracked
-
-    if inv.status == 'R': #reserved
-        inv.status = 'I' #put back in stock
-        inv.last_actioned_by = request.user
-        newinv.status = 'D' #create record of the decline
+        inv.last_actioned = timezone.now()
+        newinv.last_actioned = timezone.now()
         newinv.last_actioned_by = request.user
+        newinv.status = models.Inventory.UNRACKED
+        return_location = None
+        if destination == 'original':
+            request_inventory = models.RequestInventory.objects.filter(
+                inventory=inv,
+                request_id=request_pk,
+            ).first()
+            if request_inventory and request_inventory.location_id:
+                return_location = models.Location.objects.select_for_update().select_related('rack').filter(
+                    pk=request_inventory.location_id,
+                ).first()
+            slot_field = None
+            if return_location and return_location.active and return_location.rack.active:
+                if return_location.inventory_id is None:
+                    slot_field = 'inventory'
+                elif return_location.capacity == 2 and return_location.inventory2_id is None:
+                    slot_field = 'inventory2'
+            if slot_field is None:
+                messages.error(request, 'The original cell is no longer available. Return the bottle to unracked stock instead.')
+                return redirect(reverse('cellar:request', args=[request_pk]))
+            newinv.status = models.Inventory.INSTOCK
+            newinv.save()
+            setattr(return_location, slot_field, newinv)
+            return_location.save(update_fields=[slot_field])
+            models.InventoryLocation.objects.get_or_create(
+                cellar=newinv.cellar or return_location.rack.cellar,
+                location=return_location,
+                inventory=newinv,
+            )
+        else:
+            newinv.save()
+        inv.save()
+        messages.success(request, 'Bottle returned to its original cell.' if destination == 'original' else 'Bottle returned to unallocated stock.')
+
+    elif inv.status == models.Inventory.RESERVED:
+        inv.status = models.Inventory.INSTOCK
+        inv.last_actioned_by = request.user
+        newinv.status = models.Inventory.DECLINED
+        newinv.last_actioned_by = request.user
+        inv.save()
+        newinv.save()
+    else:
+        return HttpResponseBadRequest('Bottle cannot be returned from its current status')
     
-    inv.save()
-    newinv.save()
     close_pick_list_if_complete(models.Request.objects.get(pk=request_pk))
 
     return redirect(reverse('cellar:request',args=[request_pk]))

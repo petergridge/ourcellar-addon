@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.7
+
+- Product searches include style descriptions, including dessert wine terms.
+- Picked bottles can be returned to unallocated stock or an available original cell.
+- Rack rows and columns use consistent spacing.
+
 ## 1.1.6
 
 - Stocktake now includes unracked bottles with an `Unracked` location label.

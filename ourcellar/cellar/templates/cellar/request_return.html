@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% load help_tags %}
+
+{% block title %}Return bottle{% endblock %}
+
+{% block content %}
+<div class="container">
+  {% navbar request.user 'cellar' %}
+</div>
+<div class="container app-content">
+  <div class="page-header">
+    <h1>Return {{ inventory.product.name }} {{ inventory.product.year }}</h1>
+  </div>
+  <section class="form-panel">
+    <p>Choose where to put this bottle back. Its supplied history will be kept.</p>
+    {% if original_cell_available %}
+    <p class="text-body-secondary">Original location: {{ original_location.rack.name }}, row {{ original_location.row }}, column {{ original_location.column }}.</p>
+    {% endif %}
+    <form method="post" action="{% url 'cellar:request-return' inventory.pk %}">
+      {% csrf_token %}
+      <div class="form-actions">
+        {% if original_cell_available %}
+        <button class="btn btn-primary btn-sm" type="submit" name="destination" value="original">
+          <i class="bi bi-arrow-return-left me-1" aria-hidden="true"></i>Return to original cell
+        </button>
+        {% endif %}
+        <button class="btn btn-outline-primary btn-sm" type="submit" name="destination" value="unracked">
+          <i class="bi bi-box-arrow-up-right me-1" aria-hidden="true"></i>Return to unallocated (unracked) stock
+        </button>
+        <a class="btn btn-outline-secondary btn-sm" href="{% url 'cellar:request' inventory.request_id %}">Cancel</a>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock content %}

@@ -1313,7 +1313,7 @@ class DefaultCellarBootstrapTests(TestCase):
 		owner = User.objects.create_user(username="product-search-user")
 		create_default_cellar_and_rack(owner)
 		cellar = Cellar.objects.get(owner=owner)
-		style = Style.objects.create(name="Cabernet", cellar=cellar)
+		style = Style.objects.create(name="Cabernet", description="Red fortified wine", cellar=cellar)
 		Product.objects.create(
 			cellar=cellar,
 			name="Reserve Label",
@@ -1326,13 +1326,29 @@ class DefaultCellarBootstrapTests(TestCase):
 			year=2020,
 			style=Style.objects.get(name="Merlot"),
 		)
+		white_style = Style.objects.create(name="Field Blend", description="White dessert wine", cellar=cellar)
+		Product.objects.create(cellar=cellar, name="Late Harvest", year=2019, style=white_style)
+		Product.objects.create(cellar=cellar, name="Desert Label", year=2019, style=style)
 		self.client.force_login(owner)
 
-		for query in ("Reserve", "2018", "Cabernet"):
+		for query, expected in (
+			("Reserve", ["Reserve Label"]),
+			("2018", ["Reserve Label"]),
+			("Cabernet", ["Reserve Label", "Desert Label"]),
+			("red", ["Reserve Label", "Everyday Bottle", "Desert Label"]),
+			("fortified", ["Reserve Label", "Desert Label"]),
+			("white", ["Late Harvest"]),
+			("dessert", ["Late Harvest"]),
+			("desert", ["Late Harvest", "Desert Label"]),
+			("white desert", ["Late Harvest"]),
+		):
 			with self.subTest(query=query):
 				response = self.client.get("/cellar/product/list/", {"ex": query})
 				self.assertEqual(response.status_code, 200)
-				self.assertEqual(list(response.context["filter"].qs.values_list("name", flat=True)), ["Reserve Label"])
+				self.assertEqual(
+					list(response.context["filter"].qs.values_list("name", flat=True)),
+					expected,
+				)
 
 	def test_inventory_search_highlights_matching_style(self):
 		owner = User.objects.create_user(username="inventory-search-user")
@@ -1851,6 +1867,8 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.client.get("/cellar/r")
 
 		inventory_page = self.client.get("/cellar/inventory/list/")
+		self.assertContains(inventory_page, "border-spacing: 3px")
+		self.assertContains(inventory_page, "width: 28px")
 		inventory_cell = next(cell for cell in inventory_page.context["cells"] if cell.pk == location.pk)
 		self.assertEqual(inventory_cell.inventory.product_id, inventory_cell.inventory2.product_id)
 		self.assertTrue(inventory_cell.grouped_display)
@@ -2047,6 +2065,125 @@ class DefaultCellarBootstrapTests(TestCase):
 		second_pick_list = Request.objects.get(pk=second_add.json()["request_id"])
 		self.assertNotEqual(second_pick_list.pk, first_pick_list.pk)
 		self.assertTrue(second_pick_list.active)
+
+	def test_supplied_bottle_can_return_to_original_cell_or_unracked_stock(self):
+		owner = User.objects.create_user(username="return-destination-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
+		style = Style.objects.create(name="Return Destination Style", cellar=cellar)
+		product = Product.objects.create(cellar=cellar, name="Return Destination Wine", style=style)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+
+		original_location = Location.objects.get(rack=rack, row=1, column=1)
+		pick_list = Request.objects.create(cellar=cellar)
+		supplied_bottle = Inventory.objects.create(
+			cellar=cellar,
+			product=product,
+			status=Inventory.SUPPLIED,
+			request=pick_list,
+		)
+		RequestInventory.objects.create(
+			request=pick_list,
+			location=original_location,
+			inventory=supplied_bottle,
+		)
+		return_page = self.client.get(f"/cellar/request/return/{supplied_bottle.pk}/")
+		self.assertContains(return_page, "Return to original cell")
+		response = self.client.post(
+			f"/cellar/request/return/{supplied_bottle.pk}/",
+			{"destination": "original"},
+		)
+		self.assertEqual(response.status_code, 302)
+		supplied_bottle.refresh_from_db()
+		self.assertEqual(supplied_bottle.status, Inventory.RETURNED)
+		returned_bottle = Inventory.objects.get(product=product, request=None)
+		self.assertEqual(returned_bottle.status, Inventory.INSTOCK)
+		original_location.refresh_from_db()
+		self.assertEqual(original_location.inventory_id, returned_bottle.pk)
+		self.assertTrue(returned_bottle.location_inv.exists())
+		self.assertEqual(self.client.post(
+			f"/cellar/request/return/{supplied_bottle.pk}/",
+			{"destination": "original"},
+		).status_code, 400)
+
+		second_slot_list = Request.objects.create(cellar=cellar)
+		second_slot_bottle = Inventory.objects.create(
+			cellar=cellar, product=product, status=Inventory.SUPPLIED, request=second_slot_list,
+		)
+		RequestInventory.objects.create(
+			request=second_slot_list, location=original_location, inventory=second_slot_bottle,
+		)
+		response = self.client.post(
+			f"/cellar/request/return/{second_slot_bottle.pk}/", {"destination": "original"},
+		)
+		self.assertEqual(response.status_code, 302)
+		original_location.refresh_from_db()
+		self.assertEqual(original_location.inventory_id, returned_bottle.pk)
+		self.assertEqual(original_location.inventory2.status, Inventory.INSTOCK)
+
+		unracked_location = Location.objects.create(rack=rack, row=1, column=2)
+		second_pick_list = Request.objects.create(cellar=cellar)
+		second_supplied_bottle = Inventory.objects.create(
+			cellar=cellar,
+			product=product,
+			status=Inventory.SUPPLIED,
+			request=second_pick_list,
+		)
+		RequestInventory.objects.create(
+			request=second_pick_list,
+			location=unracked_location,
+			inventory=second_supplied_bottle,
+		)
+		response = self.client.post(
+			f"/cellar/request/return/{second_supplied_bottle.pk}/",
+			{"destination": "unracked"},
+		)
+		self.assertEqual(response.status_code, 302)
+		second_supplied_bottle.refresh_from_db()
+		self.assertEqual(second_supplied_bottle.status, Inventory.RETURNED)
+		unracked_bottle = Inventory.objects.get(
+			product=product,
+			request=None,
+			status=Inventory.UNRACKED,
+		)
+		self.assertFalse(unracked_bottle.location_inv.exists())
+
+	def test_return_to_original_cell_rejects_a_cell_occupied_after_confirmation(self):
+		owner = User.objects.create_user(username="return-cell-conflict-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
+		style = Style.objects.create(name="Return Conflict Style", cellar=cellar)
+		product = Product.objects.create(cellar=cellar, name="Return Conflict Wine", style=style)
+		pick_list = Request.objects.create(cellar=cellar)
+		location = Location.objects.get(rack=rack, row=1, column=1)
+		location.capacity = 1
+		location.save(update_fields=["capacity"])
+		supplied_bottle = Inventory.objects.create(
+			cellar=cellar,
+			product=product,
+			status=Inventory.SUPPLIED,
+			request=pick_list,
+		)
+		RequestInventory.objects.create(request=pick_list, location=location, inventory=supplied_bottle)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		self.client.get(f"/cellar/request/return/{supplied_bottle.pk}/")
+		occupying_bottle = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.INSTOCK)
+		location.inventory = occupying_bottle
+		location.save(update_fields=["inventory"])
+
+		response = self.client.post(
+			f"/cellar/request/return/{supplied_bottle.pk}/",
+			{"destination": "original"},
+		)
+		self.assertEqual(response.status_code, 302)
+		supplied_bottle.refresh_from_db()
+		location.refresh_from_db()
+		self.assertEqual(supplied_bottle.status, Inventory.SUPPLIED)
+		self.assertEqual(location.inventory_id, occupying_bottle.pk)
 
 	def test_existing_rack_still_gets_default_user_role(self):
 		owner = User.objects.create_user(username="existing-rack-owner")
