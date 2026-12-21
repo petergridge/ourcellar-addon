@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.10
+
+- Limited purchase quantity reductions to bottles that are still unracked.
+
 ## 1.1.9
 
 - Fixed the Used export to include picked bottles until they are returned.

@@ -365,6 +365,85 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertIsNone(purchase.purchase_price)
 		self.assertEqual(Inventory.objects.filter(purchase=purchase, status=Inventory.UNRACKED).count(), 3)
 
+	def test_purchase_edit_limits_reductions_to_its_unracked_bottles(self):
+		owner = User.objects.create_user(username="purchase-volume-limit-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		style = Style.objects.create(name="Purchase Volume Limit Style", cellar=cellar)
+		product = Product.objects.create(cellar=cellar, name="Purchase Volume Limit Wine", style=style)
+		purchase = Purchase.objects.create(cellar=cellar, product=product, volume=5)
+		bottles = [Inventory.objects.create(cellar=cellar, product=product, purchase=purchase) for _ in range(5)]
+		for bottle, status in zip(bottles, (Inventory.INSTOCK, Inventory.RESERVED, Inventory.SUPPLIED)):
+			bottle.status = status
+			bottle.save(update_fields=["status"])
+		other_purchase = Purchase.objects.create(cellar=cellar, product=product, volume=4)
+		for _ in range(4):
+			Inventory.objects.create(cellar=cellar, product=product, purchase=other_purchase)
+		self.assertEqual(Inventory.objects.filter(purchase=purchase, status=Inventory.UNRACKED).count(), 2)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		url = f"/cellar/purchase/{purchase.pk}/"
+		page = self.client.get(url)
+		self.assertEqual(page.status_code, 200)
+		self.assertEqual(page.context["form"].instance.pk, purchase.pk)
+		volume_field = page.context["form"]["volume"]
+		self.assertEqual(volume_field.field.widget.input_type, "number")
+		self.assertEqual(volume_field.field.widget.attrs["min"], 3)
+		self.assertEqual(volume_field.field.widget.attrs["step"], 1)
+		self.assertEqual(volume_field.value(), 5)
+		self.assertIn('type="number"', str(volume_field))
+		self.assertIn('min="3"', str(volume_field))
+		self.assertIn('step="1"', str(volume_field))
+
+		data = {
+			"cellar": cellar.pk, "purchase_price": "", "purchased_by": "",
+			"purchased_on": "2026-12-20", "volume": 2,
+		}
+		response = self.client.post(url, data)
+		self.assertEqual(response.status_code, 200)
+		self.assertFormError(response.context["form"], "volume", "Only unracked products can be removed from this purchase")
+		purchase.refresh_from_db()
+		self.assertEqual(purchase.volume, 5)
+		self.assertEqual(Inventory.objects.filter(purchase=purchase, status=Inventory.UNRACKED).count(), 2)
+		self.assertEqual(Inventory.objects.filter(purchase=other_purchase, status=Inventory.UNRACKED).count(), 4)
+
+		for invalid in ("", "abc", "-1"):
+			data["volume"] = invalid
+			response = self.client.post(url, data)
+			self.assertEqual(response.status_code, 200)
+			self.assertIn("volume", response.context["form"].errors)
+		purchase.refresh_from_db()
+		self.assertEqual(purchase.volume, 5)
+
+		bottles[3].status = Inventory.INSTOCK
+		bottles[3].save(update_fields=["status"])
+		data["volume"] = 3
+		response = self.client.post(url, data)
+		self.assertFormError(response.context["form"], "volume", "Only unracked products can be removed from this purchase")
+		self.assertEqual(response.context["form"]["volume"].field.widget.attrs["min"], 4)
+		bottles[3].status = Inventory.UNRACKED
+		bottles[3].save(update_fields=["status"])
+
+		data["volume"] = 3
+		response = self.client.post(url, data)
+		self.assertEqual(response.status_code, 302)
+		purchase.refresh_from_db()
+		self.assertEqual(purchase.volume, 3)
+		self.assertEqual(Inventory.objects.filter(purchase=purchase, status=Inventory.UNRACKED).count(), 0)
+		self.assertEqual(Inventory.objects.filter(purchase=purchase, status=Inventory.DELETED).count(), 2)
+		self.assertEqual(self.client.get(url).context["form"]["volume"].field.widget.attrs["min"], 3)
+
+		data["volume"] = 6
+		self.assertEqual(self.client.post(url, data).status_code, 302)
+		self.assertEqual(Inventory.objects.filter(purchase=purchase, status=Inventory.UNRACKED).count(), 3)
+		other_url = f"/cellar/purchase/{other_purchase.pk}/"
+		self.assertEqual(self.client.get(other_url).context["form"]["volume"].field.widget.attrs["min"], 0)
+		data["volume"] = 0
+		self.assertEqual(self.client.post(other_url, data).status_code, 302)
+		other_purchase.refresh_from_db()
+		self.assertEqual(other_purchase.volume, 0)
+		self.assertEqual(Inventory.objects.filter(purchase=other_purchase, status=Inventory.UNRACKED).count(), 0)
+
 	def test_configure_occupied_cell_requires_unrack_confirmation(self):
 		owner = User.objects.create_user(username="rack-unrack-confirm-user")
 		create_default_cellar_and_rack(owner)

@@ -304,19 +304,19 @@ class Purchase_Update_Form(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super(Purchase_Update_Form, self).__init__(*args, **kwargs)
         self.fields['product'].disabled = True
+        self.fields['volume'].required = True
+        unracked = models.Inventory.objects.filter(
+            purchase=self.instance, status=models.Inventory.UNRACKED,
+        ).count() if self.instance.pk else 0
+        self.fields['volume'].widget.attrs.update({
+            'min': max(0, (self.instance.volume or 0) - unracked),
+            'step': 1,
+        })
 
     def clean_volume(self):
-        cleaned_data = super().clean()
-
-        value = cleaned_data['volume']
-        original_value = self.instance.volume
-        unracked = 0
-        if original_value:
-            unracked = models.Inventory.objects.filter(status='U',purchase=self.instance).count()
-        remove = original_value - value
-        if remove > unracked:
-            self.add_error("volume",'Only unracked products can be removed from this purchase')
-        return value
+        return models.Purchase.valid_volume(
+            self.instance.volume or 0, self.cleaned_data['volume'], self.instance.pk,
+        )
     
 class Request_Form(forms.ModelForm):
     class Meta:
