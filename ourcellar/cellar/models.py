@@ -147,15 +147,21 @@ class Purchase(models.Model):
  
         if self.__original_volume > getattr(self, 'volume'):
             remove = self.__original_volume - getattr(self, 'volume')
-            #remove unracked items
-            to_delete = Inventory.objects.filter(status='U',purchase=self)[:remove]
-            for r in to_delete:
-                 Inventory.objects.filter(pk=r.pk).update(status='X')
+            to_delete = list(Inventory.objects.filter(status='U', purchase=self).order_by('pk')[:remove])
+            for inventory in to_delete:
+                inventory.status = Inventory.DELETED
+            Inventory.objects.bulk_update(to_delete, ['status'])
         if self.__original_volume < getattr(self, 'volume'):
-            #add record/s
             add = getattr(self, 'volume') - self.__original_volume
-            for i in range(add):
-                Inventory.objects.create(cellar=self.cellar,product=self.product,status='U',purchase=self)
+            Inventory.objects.bulk_create([
+                Inventory(
+                    cellar=self.cellar,
+                    product=self.product,
+                    status=Inventory.UNRACKED,
+                    purchase=self,
+                )
+                for _ in range(add)
+            ])
  
 
 class Request(models.Model):

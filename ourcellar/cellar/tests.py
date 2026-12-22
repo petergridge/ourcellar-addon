@@ -15,6 +15,7 @@ from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, SimpleTestCase, TestCase, TransactionTestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.contrib.auth.models import Group, User
 
 from cellar.bootstrap import create_default_cellar_and_rack, ensure_cellar_roles
@@ -1616,6 +1617,22 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertRedirects(response, "/cellar/product/list/", fetch_redirect_response=False)
 		product.refresh_from_db()
 		self.assertTrue(product.active)
+
+	def test_product_list_query_count_is_bounded(self):
+		owner = User.objects.create_user(username="product-query-count-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		style = Style.objects.create(name="Product Query Style", cellar=cellar)
+		for number in range(25):
+			product = Product.objects.create(cellar=cellar, name=f"Query Product {number}", style=style)
+			for _ in range(3):
+				Inventory.objects.create(cellar=cellar, product=product, status=Inventory.UNRACKED)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		with CaptureQueriesContext(connection) as queries:
+			response = self.client.get("/cellar/product/list/")
+		self.assertEqual(response.status_code, 200)
+		self.assertLess(len(queries), 80)
 
 	def test_product_list_shows_all_products_without_pagination(self):
 		owner = User.objects.create_user(username="product-unpaginated-user")

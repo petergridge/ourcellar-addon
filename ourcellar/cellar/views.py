@@ -747,10 +747,13 @@ def RackInventoryView(request):
         request.session['cellar'] = rack.cellar_id
     rack_pk = rack.pk
     qs = models.Location.objects.filter(rack=rack_pk)
-    rows =qs.aggregate(Max('row'))['row__max']
-    columns = qs.aggregate(Max('column'))['column__max']
-    cell_inventory = models.Location.objects.prefetch_related('inventory').all(). \
-                    filter(rack_id=rack_pk).order_by('-row','column')
+    dimensions = qs.aggregate(rows=Max('row'), columns=Max('column'))
+    rows = dimensions['rows']
+    columns = dimensions['columns']
+    cell_inventory = qs.select_related(
+        'inventory__product__style',
+        'inventory2__product__style',
+    ).order_by('-row', 'column')
     for cell in cell_inventory:
         occupied = [inventory for inventory in cell.inventories if inventory is not None]
         cell.grouped_display = len(occupied) == 1 or (
@@ -817,10 +820,23 @@ class ProductFilterExListView(LoginRequiredMixin,UserPassesTestMixin,ListView):
         else:
             active = True
 
-        queryset = models.Product.objects.prefetch_related().filter(cellar__id=self.request.session['cellar'],active=active). \
-            annotate(instock=Count('inventory_product__status', distinct=False,filter=Q(inventory_product__status = 'I',cellar__id=self.request.session['cellar']))). \
-            annotate(unracked=Count('inventory_product__status', distinct=False,filter=Q(inventory_product__status = 'U',cellar__id=self.request.session['cellar']))). \
-            annotate(reserved=Count('inventory_product__status', distinct=False,filter=Q(inventory_product__status = 'R',cellar__id=self.request.session['cellar'])))
+        queryset = models.Product.objects.filter(
+            cellar_id=self.request.session['cellar'],
+            active=active,
+        ).select_related('style', 'csr').annotate(
+            instock=Count(
+                'inventory_product',
+                filter=Q(inventory_product__status=models.Inventory.INSTOCK),
+            ),
+            unracked=Count(
+                'inventory_product',
+                filter=Q(inventory_product__status=models.Inventory.UNRACKED),
+            ),
+            reserved=Count(
+                'inventory_product',
+                filter=Q(inventory_product__status=models.Inventory.RESERVED),
+            ),
+        )
 
         return queryset
 
@@ -1420,7 +1436,8 @@ def ProductUseUnrackedView(request, pk):
     ).exclude(
         Q(location_inventory__isnull=False) | Q(location_inventory2__isnull=False),
     ).order_by('pk')
-    if volume > available.count():
+    available_count = available.count()
+    if volume > available_count:
         messages.error(request, 'Not enough unracked bottles are available.')
         return redirect('cellar:product-list')
     bottles = list(available.select_for_update()[:volume])
@@ -1435,8 +1452,14 @@ def ProductUseUnrackedView(request, pk):
         bottle.request = pick_list
         bottle.last_actioned = actioned_at
         bottle.last_actioned_by = request.user
-        bottle.save(update_fields=['status', 'request', 'last_actioned', 'last_actioned_by'])
-        models.RequestInventory.objects.create(request=pick_list, inventory=bottle)
+    models.Inventory.objects.bulk_update(
+        bottles,
+        ['status', 'request', 'last_actioned', 'last_actioned_by'],
+    )
+    models.RequestInventory.objects.bulk_create([
+        models.RequestInventory(request=pick_list, inventory=bottle)
+        for bottle in bottles
+    ])
 
     messages.success(request, f'{volume} unracked bottle(s) marked used.')
     return redirect('cellar:product-list')
@@ -1468,7 +1491,10 @@ def RequestProductView(request,pk):
     ).filter(
         Q(location_inventory__rack__active=True)
         | Q(location_inventory2__rack__active=True)
-    ).distinct().order_by('pk')[:volume])
+    ).distinct().prefetch_related(
+        'location_inventory__rack',
+        'location_inventory2__rack',
+    ).order_by('pk')[:volume])
     if len(bottles) != volume:
         return JsonResponse(
             {'status': 'ERROR', 'message': 'Not enough bottles are available.'},
@@ -1485,19 +1511,26 @@ def RequestProductView(request,pk):
     else:
         models.Request.objects.filter(pk=pick_list.pk).update(active=True)
 
+    request_rows = []
     for bottle in bottles:
-        location = models.Location.objects.filter(
-            Q(inventory=bottle) | Q(inventory2=bottle),
-            rack__active=True,
-        ).first()
+        location = next((
+            item for item in bottle.location_inventory.all()
+            if item.rack.active
+        ), None)
+        if location is None:
+            location = next((
+                item for item in bottle.location_inventory2.all()
+                if item.rack.active
+            ), None)
         bottle.status = models.Inventory.RESERVED
         bottle.request = pick_list
-        bottle.save(update_fields=['status', 'request'])
-        models.RequestInventory.objects.create(
+        request_rows.append(models.RequestInventory(
             request=pick_list,
             location=location,
             inventory=bottle,
-        )
+        ))
+    models.Inventory.objects.bulk_update(bottles, ['status', 'request'])
+    models.RequestInventory.objects.bulk_create(request_rows)
 
     return JsonResponse({'status': 'OK', 'request_id': pick_list.pk})
 
@@ -1567,7 +1600,7 @@ def RequestContinueView (request):
         cellar = get_object_or_404(models.Cellar, pk=request.session.get('cellar'))
         requests = models.Request.objects.filter(cellar__pk=request.session['cellar']).prefetch_related('inventory_request').filter(inventory_request__status = 'R').all()
 
-        if requests.count() > 0:
+        if requests.exists():
             req =requests[0]
         else:
             req = models.Request(cellar=cellar)

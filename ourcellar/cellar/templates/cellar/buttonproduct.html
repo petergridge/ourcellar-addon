@@ -17,15 +17,15 @@
   {% else %}
   {% if can_manage_cellar %}
   <div class="d-grid gap-2">
-    {% a_tag 'cellar' 'purchase-add' record.id 'Purchase' 'btn btn-outline-primary btn-sm' %}
+    <a class="btn btn-outline-primary btn-sm" href="{% url 'cellar:purchase-add' record.id %}">Purchase</a>
     {% if record.unracked != 0 %}
-    {% a_tag 'cellar' 'rack-productview' record.id 'Rack Product' 'btn btn-outline-primary btn-sm' %}
+    <a class="btn btn-outline-primary btn-sm" href="{% url 'cellar:rack-productview' record.id %}">Rack Product</a>
     {% endif %}
     {% if record.instock > 0 %}
     <a class="btn btn-outline-primary btn-sm" href="{% url 'cellar:rack-productview' record.id %}?mode=unrack">Unrack bottles</a>
     {% endif %}
-    {% a_tag 'cellar' 'purchase-list' record.id 'List purchases' 'btn btn-outline-primary btn-sm' %}
-    {% a_tag 'cellar' 'product-copy' record.id 'Copy product' 'btn btn-outline-primary btn-sm' %}
+    <a class="btn btn-outline-primary btn-sm" href="{% url 'cellar:purchase-list' record.id %}">List purchases</a>
+    <a class="btn btn-outline-primary btn-sm" href="{% url 'cellar:product-copy' record.id %}">Copy product</a>
     {% if record.unracked == 0 and record.instock == 0 and record.reserved == 0 %}
     <button type="button" class="btn btn-outline-danger btn-sm" data-bs-toggle="modal" data-bs-target="#deleteModal"
       data-bs-recordname="{{ record.name }}" data-bs-recordyear="{{ record.year }}"

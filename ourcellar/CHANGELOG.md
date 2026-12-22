@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.12
+
+- Improved rack and product-list query performance.
+- Batched bottle reservation, mark-used, and purchase inventory writes.
+
 ## 1.1.10
 
 - Limited purchase quantity reductions to bottles that are still unracked.
