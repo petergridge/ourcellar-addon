@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.13
+
+- Made the add-on sidebar panel visible to non-admin Home Assistant users.
+
 ## 1.1.12
 
 - Improved rack and product-list query performance.

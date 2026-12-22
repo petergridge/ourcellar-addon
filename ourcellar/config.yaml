@@ -1,5 +1,5 @@
 name: "HA Cellar"
-version: "1.1.12"
+version: "1.1.13"
 slug: "ourcellar"
 description: "Wine cellar inventory and rack management"
 homeassistant: "2026.12.0"
@@ -17,6 +17,7 @@ ingress: true
 ingress_port: 8000
 panel_icon: "mdi:glass-wine"
 panel_title: "HA Cellar"
+panel_admin: false
 options:
   allowed_hosts: "localhost,127.0.0.1,homeassistant,homeassistant.local"
   admin_username: "admin"
