@@ -33,7 +33,7 @@
     {% endif %}
   </div>
   {% if record.unracked > 0 %}
-  <form class="mt-3" action="{% url 'cellar:product-use-unracked' record.id %}" method="post" onsubmit="return confirm('Mark the selected unracked bottles as used?')">
+  <form class="mt-3 mark-used-form" action="{% url 'cellar:product-use-unracked' record.id %}" method="post">
     {% csrf_token %}
     <label class="form-label" for="use-unracked-volume-{{ record.id }}">Unracked bottles to mark used</label>
     <div class="input-group input-group-sm">

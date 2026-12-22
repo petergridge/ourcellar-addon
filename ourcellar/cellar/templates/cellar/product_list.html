@@ -98,6 +98,22 @@
   </div>
 </div>
 
+<div class="modal fade" id="markUsedModal" tabindex="-1" aria-labelledby="markUsedTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="markUsedTitle">Mark unracked bottles used</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body" id="markUsedBody">Mark the selected unracked bottles as used?</div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm" id="confirmMarkUsed">Mark used</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 {% if can_manage_cellar %}
 <!-- Modal -->
 <div class="modal fade" id="deleteModal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1"
@@ -136,8 +152,19 @@
     document.getElementById('productActionsTitle').textContent = `${button.dataset.productName} ${button.dataset.productYear}`;
     productActionsBody.replaceChildren(template.content.cloneNode(true));
   });
+  const markUsedModal = document.getElementById('markUsedModal');
+  let pendingMarkUsedForm = null;
   productActionsBody.addEventListener('submit', function (event) {
     const form = event.target;
+    if (form.matches('.mark-used-form')) {
+      event.preventDefault();
+      if (!form.reportValidity()) return;
+      pendingMarkUsedForm = form;
+      const volume = form.elements.volume.value;
+      document.getElementById('markUsedBody').textContent = `Mark ${volume} unracked bottle(s) as used?`;
+      bootstrap.Modal.getOrCreateInstance(markUsedModal).show();
+      return;
+    }
     if (!form.matches('.product-reserve-form')) return;
     event.preventDefault();
     if (!form.reportValidity()) return;
@@ -149,6 +176,17 @@
       Request(productId, userId, volume);
     }, { once: true });
     bootstrap.Modal.getOrCreateInstance(productActionsModal).hide();
+  });
+
+  document.getElementById('confirmMarkUsed').addEventListener('click', function () {
+    if (!pendingMarkUsedForm) return;
+    this.disabled = true;
+    pendingMarkUsedForm.submit();
+  });
+
+  markUsedModal.addEventListener('hidden.bs.modal', function () {
+    document.getElementById('confirmMarkUsed').disabled = false;
+    pendingMarkUsedForm = null;
   });
 
   var deleteModal = document.getElementById('deleteModal')

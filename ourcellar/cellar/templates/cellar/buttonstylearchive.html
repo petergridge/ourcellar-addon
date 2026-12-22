@@ -1,6 +1,5 @@
 {% if can_manage_cellar %}
-<form method="post" action="{% url 'cellar:style-delete' record.id %}">
-    {% csrf_token %}
-    <button type="submit" class="btn btn-outline-danger btn-sm" onclick="return confirm('Archive this style?')">Archive</button>
-</form>
+<button type="button" class="btn btn-outline-danger btn-sm"
+  data-bs-toggle="modal" data-bs-target="#deleteModal"
+  data-bs-record="{{ record.name }}" data-bs-recordpath="{% url 'cellar:style-delete' record.id %}">Archive</button>
 {% endif %}

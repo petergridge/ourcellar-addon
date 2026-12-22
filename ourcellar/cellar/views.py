@@ -12,6 +12,7 @@ from django.http import Http404, HttpResponse,HttpResponseRedirect,HttpResponseB
 from django.shortcuts import render, get_object_or_404, redirect
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.dateparse import parse_date
 from django.views.generic import ListView,View,TemplateView
 from django.views.generic.edit import CreateView, DeleteView, UpdateView
 from django.views.decorators.http import require_POST
@@ -36,6 +37,12 @@ from cellar.vision import (
     VisionAPIError,
     VisionConfigurationError,
     extract_product_from_image,
+)
+from cellar.inventory_service import (
+    InventoryTransitionError,
+    reserve_bottle,
+    supply_bottle,
+    return_supplied_bottle,
 )
 
 app_name = 'cellar'
@@ -1636,44 +1643,14 @@ def RequestInventoryReturnView(request,pk):
         destination = request.POST.get('destination')
         if destination not in ('original', 'unracked'):
             return HttpResponseBadRequest('Select where to return the bottle')
-        inv.status = models.Inventory.RETURNED
-        inv.last_actioned_by = request.user
-        inv.last_actioned = timezone.now()
-        newinv.last_actioned = timezone.now()
-        newinv.last_actioned_by = request.user
-        newinv.status = models.Inventory.UNRACKED
-        return_location = None
-        if destination == 'original':
-            request_inventory = models.RequestInventory.objects.filter(
-                inventory=inv,
-                request_id=request_pk,
-            ).first()
-            if request_inventory and request_inventory.location_id:
-                return_location = models.Location.objects.select_for_update().select_related('rack').filter(
-                    pk=request_inventory.location_id,
-                ).first()
-            slot_field = None
-            if return_location and return_location.active and return_location.rack.active:
-                if return_location.inventory_id is None:
-                    slot_field = 'inventory'
-                elif return_location.capacity == 2 and return_location.inventory2_id is None:
-                    slot_field = 'inventory2'
-            if slot_field is None:
-                messages.error(request, 'The original cell is no longer available. Return the bottle to unracked stock instead.')
-                return redirect(reverse('cellar:request', args=[request_pk]))
-            newinv.status = models.Inventory.INSTOCK
-            newinv.save()
-            setattr(return_location, slot_field, newinv)
-            return_location.save(update_fields=[slot_field])
-            models.InventoryLocation.objects.get_or_create(
-                cellar=newinv.cellar or return_location.rack.cellar,
-                location=return_location,
-                inventory=newinv,
-            )
+        try:
+            inv, actual_destination = return_supplied_bottle(inv, destination, request.user)
+        except InventoryTransitionError as exc:
+            return HttpResponseBadRequest(str(exc))
+        if actual_destination == 'unracked' and destination == 'original':
+            messages.warning(request, 'The original cell is no longer available. The bottle was returned to unracked stock.')
         else:
-            newinv.save()
-        inv.save()
-        messages.success(request, 'Bottle returned to its original cell.' if destination == 'original' else 'Bottle returned to unallocated stock.')
+            messages.success(request, 'Bottle returned to its original cell.' if actual_destination == 'original' else 'Bottle returned to unallocated stock.')
 
     elif inv.status == models.Inventory.RESERVED:
         inv.status = models.Inventory.INSTOCK
@@ -1883,6 +1860,13 @@ def UsageCSVExport(request):
         ),
     ).order_by('last_actioned', 'pk')
 
+    from_date = parse_date(request.GET.get('from', '').strip())
+    to_date = parse_date(request.GET.get('to', '').strip())
+    if from_date:
+        inventory = inventory.filter(last_actioned__date__gte=from_date)
+    if to_date:
+        inventory = inventory.filter(last_actioned__date__lte=to_date)
+
     for bottle in inventory:
         pick_location = next((
             item.location for item in bottle.pick_locations
@@ -2091,14 +2075,10 @@ def InventoryReserveView(request, pk):
     if pick_list is None:
         pick_list = models.Request.objects.create(cellar=cellar, active=True)
 
-    inventory.status = models.Inventory.RESERVED
-    inventory.request = pick_list
-    inventory.save(update_fields=['status', 'request'])
-    models.RequestInventory.objects.get_or_create(
-        request=pick_list,
-        location=location,
-        inventory=inventory,
-    )
+    try:
+        inventory = reserve_bottle(inventory, location, pick_list, request.user)
+    except InventoryTransitionError as exc:
+        return JsonResponse({'status': 'ERROR', 'message': str(exc)}, status=409)
     return JsonResponse({
         'status': 'OK',
         'request_id': pick_list.pk,
@@ -2221,13 +2201,10 @@ def AJAXTogglePick(request, pk):
     user_obj = request.user
     cellar = inventory.cellar or location.rack.cellar
 
-    inventory.status = models.Inventory.SUPPLIED
-    inventory.last_actioned = timezone.now()
-    inventory.last_actioned_by = user_obj
-    inventory.save()
-    setattr(location, inventory_field, None)
-    location.save(update_fields=[inventory_field])
-    models.InventoryLocation.objects.filter(inventory=inventory).delete()
+    try:
+        inventory = supply_bottle(inventory, location, slot, pick_request, user_obj)
+    except InventoryTransitionError as exc:
+        return JsonResponse({'status': 'ERROR', 'message': str(exc)}, status=409)
     close_pick_list_if_complete(pick_request)
 
     reserved_count = models.Inventory.objects.filter(cellar=cellar, status=models.Inventory.RESERVED).count()

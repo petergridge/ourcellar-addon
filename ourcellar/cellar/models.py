@@ -198,6 +198,14 @@ class Inventory(models.Model):
     last_actioned    = models.DateTimeField(default=timezone.now) #data of last action
     last_actioned_by = models.ForeignKey(User, on_delete=models.SET_NULL, blank=True, null=True, related_name='inventory_actioned_by')
 
+    class Meta:
+        indexes = [
+            models.Index(fields=['cellar', 'status'], name='inventory_cellar_status_idx'),
+            models.Index(fields=['product', 'status'], name='inventory_product_status_idx'),
+            models.Index(fields=['purchase', 'status'], name='inventory_purchase_status_idx'),
+            models.Index(fields=['request', 'status'], name='inventory_request_status_idx'),
+        ]
+
 
 class Location(models.Model): 
     rack      = models.ForeignKey(Rack, on_delete=models.CASCADE)
@@ -212,6 +220,12 @@ class Location(models.Model):
         constraints = [
             models.CheckConstraint(condition=models.Q(capacity__in=(1, 2)), name='location_valid_capacity'),
             models.CheckConstraint(condition=models.Q(capacity=2) | models.Q(inventory2__isnull=True), name='location_second_slot_within_capacity'),
+            models.CheckConstraint(condition=~models.Q(inventory=models.F('inventory2')), name='location_slots_hold_distinct_inventory'),
+            models.UniqueConstraint(fields=['inventory'], name='location_unique_inventory_slot'),
+            models.UniqueConstraint(fields=['inventory2'], name='location_unique_inventory2_slot'),
+        ]
+        indexes = [
+            models.Index(fields=['rack', 'row', 'column'], name='location_rack_row_col_idx'),
         ]
 
     @property

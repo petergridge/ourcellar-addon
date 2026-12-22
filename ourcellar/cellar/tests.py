@@ -1,5 +1,6 @@
 import csv
 import json
+from datetime import timedelta
 from importlib import import_module
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -9,6 +10,7 @@ from unittest.mock import MagicMock, patch
 from django.apps import apps
 from django.contrib.staticfiles import finders
 from django.core.management import call_command
+from django.utils import timezone
 from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -701,6 +703,9 @@ class DefaultCellarBootstrapTests(TestCase):
 		Inventory.objects.create(cellar=other_cellar, product=other_product, status=Inventory.SUPPLIED)
 		Inventory.objects.create(cellar=cellar, product=other_product, status=Inventory.INSTOCK)
 
+		bottles[0].last_actioned = timezone.now() - timedelta(days=40)
+		bottles[0].save(update_fields=["last_actioned"])
+
 		response = self.client.get("/cellar/inventory/used/")
 		self.assertEqual(response.status_code, 200)
 		rows = list(csv.reader(response.content.decode().splitlines()))
@@ -708,6 +713,13 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertCountEqual([row[1] for row in rows[1:]], [
 			"Kept Picked", "Return Unracked", "Return Original", "Missing History", "Legacy Location", "Legacy Pick List",
 		])
+		filtered = self.client.get(
+			"/cellar/inventory/used/",
+			{"from": (timezone.now() - timedelta(days=30)).date().isoformat()},
+		)
+		filtered_rows = list(csv.reader(filtered.content.decode().splitlines()))
+		self.assertNotIn("Kept Picked", [row[1] for row in filtered_rows[1:]])
+
 		for row in rows[1:]:
 			self.assertEqual(row[0], cellar.name)
 			self.assertEqual(row[3], "" if row[1] == "Missing History" else rack.name)
@@ -722,6 +734,27 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertCountEqual([row[1] for row in rows[1:]], [
 			"Kept Picked", "Missing History", "Legacy Location", "Legacy Pick List",
 		])
+
+	def test_location_cannot_assign_the_same_bottle_to_two_slots(self):
+		owner = User.objects.create_user(username="rack-slot-constraint-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
+		style = Style.objects.create(name="Rack Slot Constraint Style", cellar=cellar)
+		product = Product.objects.create(cellar=cellar, name="Rack Slot Constraint Wine", style=style)
+		bottle = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.INSTOCK)
+		location = Location.objects.get(rack=rack, row=1, column=1)
+		location.inventory = bottle
+		location.save(update_fields=["inventory"])
+		other_location = Location.objects.create(rack=rack, row=1, column=2)
+		with self.assertRaises(IntegrityError):
+			with transaction.atomic():
+				other_location.inventory = bottle
+				other_location.save(update_fields=["inventory"])
+		with self.assertRaises(IntegrityError):
+			with transaction.atomic():
+				location.inventory2 = bottle
+				location.save(update_fields=["inventory2"])
 
 	def test_promoting_user_to_staff_adds_admin_without_changing_active_role(self):
 		user = User.objects.create_user(username="promoted-admin-user")
@@ -1518,7 +1551,9 @@ class DefaultCellarBootstrapTests(TestCase):
 		url = f"/cellar/product/{product.pk}/use-unracked/"
 		read_only_role = Role.objects.get(name="Read Only", namespace="cellar")
 		self.client.get(f"/help/role/{read_only_role.pk}/")
-		self.assertNotContains(self.client.get("/cellar/product/list/"), "Mark used")
+		read_only_page = self.client.get("/cellar/product/list/")
+		self.assertNotContains(read_only_page, f'id="use-unracked-volume-{product.pk}"')
+		self.assertNotContains(read_only_page, f'action="/cellar/product/{product.pk}/use-unracked/"')
 		self.assertEqual(self.client.post(url, {"volume": 1}).status_code, 403)
 		UserRole.objects.filter(user=owner, role__namespace="cellar").update(active=False)
 		self.assertEqual(self.client.post(url, {"volume": 1}).status_code, 403)
@@ -2391,9 +2426,9 @@ class DefaultCellarBootstrapTests(TestCase):
 		)
 		self.assertEqual(response.status_code, 302)
 		supplied_bottle.refresh_from_db()
-		self.assertEqual(supplied_bottle.status, Inventory.RETURNED)
-		returned_bottle = Inventory.objects.get(product=product, request=None)
-		self.assertEqual(returned_bottle.status, Inventory.INSTOCK)
+		self.assertEqual(supplied_bottle.status, Inventory.INSTOCK)
+		self.assertIsNone(supplied_bottle.request)
+		returned_bottle = supplied_bottle
 		original_location.refresh_from_db()
 		self.assertEqual(original_location.inventory_id, returned_bottle.pk)
 		self.assertTrue(returned_bottle.location_inv.exists())
@@ -2436,13 +2471,9 @@ class DefaultCellarBootstrapTests(TestCase):
 		)
 		self.assertEqual(response.status_code, 302)
 		second_supplied_bottle.refresh_from_db()
-		self.assertEqual(second_supplied_bottle.status, Inventory.RETURNED)
-		unracked_bottle = Inventory.objects.get(
-			product=product,
-			request=None,
-			status=Inventory.UNRACKED,
-		)
-		self.assertFalse(unracked_bottle.location_inv.exists())
+		self.assertEqual(second_supplied_bottle.status, Inventory.UNRACKED)
+		self.assertIsNone(second_supplied_bottle.request)
+		self.assertFalse(second_supplied_bottle.location_inv.exists())
 
 	def test_return_to_original_cell_rejects_a_cell_occupied_after_confirmation(self):
 		owner = User.objects.create_user(username="return-cell-conflict-user")
@@ -2476,7 +2507,8 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertEqual(response.status_code, 302)
 		supplied_bottle.refresh_from_db()
 		location.refresh_from_db()
-		self.assertEqual(supplied_bottle.status, Inventory.SUPPLIED)
+		self.assertEqual(supplied_bottle.status, Inventory.UNRACKED)
+		self.assertIsNone(supplied_bottle.request)
 		self.assertEqual(location.inventory_id, occupying_bottle.pk)
 
 	def test_existing_rack_still_gets_default_user_role(self):
