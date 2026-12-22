@@ -2548,6 +2548,37 @@ class DefaultCellarBootstrapTests(TestCase):
 			).exists()
 		)
 
+	def test_trusted_ingress_login_creates_full_access_user_and_rejects_spoofing(self):
+		owner = User.objects.create_superuser(username="ingress-owner", password="test-password")
+		create_default_cellar_and_rack(owner)
+		header_data = {
+			"HTTP_X_REMOTE_USER_ID": "ha-user-123",
+			"HTTP_X_REMOTE_USER_NAME": "guest-user",
+			"HTTP_X_REMOTE_USER_DISPLAY_NAME": "Guest User",
+			"HTTP_X_FORWARDED_PREFIX": "/api/hassio_ingress/test-token",
+		}
+
+		response = self.client.get("/", REMOTE_ADDR="172.30.32.2", **header_data)
+		self.assertEqual(response.status_code, 302)
+		ingress_user = User.objects.get(username="ha_ha-user-123")
+		self.assertFalse(ingress_user.has_usable_password())
+		self.assertTrue(UserRole.objects.filter(
+			user=ingress_user,
+			role__name="Full Access",
+			role__namespace="cellar",
+			active=True,
+		).exists())
+		self.assertTrue(CellarUser.objects.filter(
+			user=ingress_user,
+			cellar=Cellar.objects.get(owner=owner),
+			active=True,
+		).exists())
+		self.assertTrue(response.wsgi_request.META["SCRIPT_NAME"].startswith("/api/hassio_ingress/"))
+
+		self.client.logout()
+		spoofed = self.client.get("/", REMOTE_ADDR="127.0.0.1", **header_data)
+		self.assertRedirects(spoofed, "/accounts/login/", fetch_redirect_response=False)
+
 	def test_read_only_can_reserve_from_products_and_exact_inventory_slot(self):
 		owner = User.objects.create_superuser(
 			username="read-only-reserve-user",

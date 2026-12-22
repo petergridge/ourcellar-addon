@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.14
+
+- Added trusted Home Assistant ingress login for non-admin users.
+- Added automatic Full Access cellar role assignment for ingress users.
+
 ## 1.1.13
 
 - Made the add-on sidebar panel visible to non-admin Home Assistant users.

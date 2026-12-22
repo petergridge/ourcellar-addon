@@ -1,6 +1,10 @@
+from django.contrib.auth import login
+from django.contrib.auth.models import Group, User
 from django.http import HttpResponseForbidden
 from django.utils.deprecation import MiddlewareMixin
 
+from cellar.bootstrap import ensure_cellar_roles
+from cellar.models import Cellar, CellarUser
 from help.models import UserRole
 
 
@@ -48,12 +52,41 @@ class CellarRoleMiddleware(MiddlewareMixin):
     }
 
     def process_request(self, request):
+        ingress_prefix = request.headers.get('X-Forwarded-Prefix') or request.headers.get('X-Ingress-Path')
+        if ingress_prefix:
+            request.META['SCRIPT_NAME'] = ingress_prefix.rstrip('/')
+
         request.active_cellar_role = None
+        remote_addr = request.META.get('REMOTE_ADDR', '')
+        ingress_user_id = request.headers.get('X-Remote-User-Id')
+        if (
+            not request.user.is_authenticated
+            and remote_addr in {'172.30.32.2', '::ffff:172.30.32.2'}
+            and ingress_user_id
+        ):
+            ingress_name = request.headers.get('X-Remote-User-Name')
+            display_name = request.headers.get('X-Remote-User-Display-Name')
+            username = f'ha_{ingress_user_id}'
+            user, created = User.objects.get_or_create(username=username)
+            if created:
+                user.set_unusable_password()
+                user.first_name = (display_name or ingress_name or 'Home Assistant User')[:150]
+                user.save(update_fields=['password', 'first_name'])
+            ensure_cellar_roles(user)
+            cellar = Cellar.objects.filter(active=True).order_by('pk').first()
+            if cellar is not None:
+                cellar_role, _ = Group.objects.get_or_create(name='Cellar_User')
+                CellarUser.objects.get_or_create(
+                    cellar=cellar,
+                    user=user,
+                    defaults={'role': cellar_role, 'active': True},
+                )
+            login(request, user, backend='django.contrib.auth.backends.ModelBackend')
+
         if request.user.is_authenticated:
             if request.user.is_staff and not UserRole.objects.filter(
                 user=request.user, role__namespace="cellar", role__name="Admin",
             ).exists():
-                from cellar.bootstrap import ensure_cellar_roles
                 ensure_cellar_roles(request.user)
             user_role = UserRole.objects.filter(
                 user=request.user,
