@@ -1,7 +1,8 @@
 import base64
 import json
 import re
-from urllib import error, request
+import time
+from urllib import error, parse, request
 
 from django.conf import settings
 
@@ -58,6 +59,24 @@ def _parse_json_content(content):
     return parsed
 
 
+def _normalize_api_url(api_url):
+    api_url = api_url.strip().rstrip('/')
+    parsed = parse.urlsplit(api_url)
+    if parsed.hostname != 'api.openai.com':
+        return api_url
+
+    path = parsed.path.rstrip('/')
+    if path.endswith('/chat/completions'):
+        return api_url
+    if path.endswith('/v1'):
+        path += '/chat/completions'
+    elif not path:
+        path = '/v1/chat/completions'
+    else:
+        path = path + '/chat/completions'
+    return parse.urlunsplit((parsed.scheme, parsed.netloc, path, parsed.query, parsed.fragment))
+
+
 def _prompt():
     return (
         "Read only information visible on this wine bottle label. Do not infer, guess, or search. "
@@ -71,7 +90,7 @@ def _prompt():
 
 def extract_product_from_image(image_bytes, content_type):
     api_key = getattr(settings, "VISION_API_KEY", "").strip()
-    api_url = getattr(settings, "VISION_API_URL", "").strip()
+    api_url = _normalize_api_url(getattr(settings, "VISION_API_URL", ""))
     model = getattr(settings, "VISION_MODEL", "").strip()
     if not api_key or not api_url or not model:
         raise VisionConfigurationError(
@@ -133,7 +152,29 @@ def extract_product_from_image(image_bytes, content_type):
                 }[exc.code]
                 raise VisionAPIError(f"{prefix}.{(' ' + detail) if detail else ''}") from exc
             if exc.code == 429:
-                raise VisionAPIError("The vision provider is rate limiting requests. Try again shortly.") from exc
+                retry_after = exc.headers.get("Retry-After") if exc.headers else None
+                try:
+                    delay = min(max(float(retry_after), 1.0), 10.0) if retry_after else 1.0
+                except (TypeError, ValueError):
+                    delay = 1.0
+                for attempt in range(2):
+                    time.sleep(delay * (attempt + 1))
+                    try:
+                        with request.urlopen(
+                            provider_request,
+                            timeout=getattr(settings, "VISION_TIMEOUT_SECONDS", 45),
+                        ) as response:
+                            return response.read(2_000_001)
+                    except error.HTTPError as retry_exc:
+                        exc = retry_exc
+                        continue
+                    except (error.URLError, TimeoutError, OSError) as retry_exc:
+                        raise VisionAPIError("The vision provider could not be reached.") from retry_exc
+                detail_suffix = f" {detail}" if detail else ""
+                raise VisionAPIError(
+                    "The vision provider is rate limiting requests or has insufficient quota."
+                    + detail_suffix
+                ) from exc
             raise VisionAPIError(f"The vision provider returned HTTP {exc.code}.{(' ' + detail) if detail else ''}") from exc
         except (error.URLError, TimeoutError, OSError) as exc:
             raise VisionAPIError("The vision provider could not be reached.") from exc

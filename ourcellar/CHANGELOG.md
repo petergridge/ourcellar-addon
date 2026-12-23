@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.16
+
+- Added bounded retries for temporary OpenAI vision rate limits.
+- Improved 429 responses to show whether provider quota or rate limiting remains.
+
 ## 1.1.15
 
 - Improved OpenAI label scanning compatibility and provider error reporting.

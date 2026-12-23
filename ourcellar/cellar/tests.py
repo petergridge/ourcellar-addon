@@ -57,6 +57,18 @@ class VisionClientTests(SimpleTestCase):
 		self.assertEqual(provider_request.get_header("Authorization"), "Bearer test-key")
 		open_url.assert_called_once_with(provider_request, timeout=15)
 
+	@override_settings(VISION_API_KEY="test-key", VISION_API_URL="https://api.openai.com/v1", VISION_MODEL="test-model")
+	def test_normalizes_openai_base_url(self):
+		provider_response = MagicMock()
+		provider_response.__enter__.return_value.read.return_value = json.dumps({
+			"choices": [{"message": {"content": '{"name":"OpenAI Wine","year":2024}'}}],
+		}).encode("utf-8")
+		with patch("cellar.vision.request.urlopen", return_value=provider_response) as open_url:
+			result = extract_product_from_image(b"jpeg-data", "image/jpeg")
+		provider_request = open_url.call_args.args[0]
+		self.assertEqual(result["name"], "OpenAI Wine")
+		self.assertEqual(provider_request.full_url, "https://api.openai.com/v1/chat/completions")
+
 	@override_settings(VISION_API_KEY="test-key", VISION_API_URL="https://vision.example/v1/chat/completions", VISION_MODEL="test-model")
 	def test_reports_provider_http_errors_with_safe_detail(self):
 		from urllib import error
@@ -74,9 +86,34 @@ class VisionClientTests(SimpleTestCase):
 					{},
 					MagicMock(read=MagicMock(return_value=json.dumps({"error": {"message": "Model not available"}}).encode("utf-8"))),
 				)
-				with patch("cellar.vision.request.urlopen", side_effect=provider_error):
-					with self.assertRaisesRegex(VisionAPIError, expected):
-						extract_product_from_image(b"jpeg-data", "image/jpeg")
+				if status == 429:
+					provider_error.headers = {"Retry-After": "1"}
+					with patch("cellar.vision.request.urlopen", side_effect=provider_error), patch("cellar.vision.time.sleep", return_value=None):
+						with self.assertRaisesRegex(VisionAPIError, expected):
+							extract_product_from_image(b"jpeg-data", "image/jpeg")
+				else:
+					with patch("cellar.vision.request.urlopen", side_effect=provider_error):
+						with self.assertRaisesRegex(VisionAPIError, expected):
+							extract_product_from_image(b"jpeg-data", "image/jpeg")
+
+	@override_settings(VISION_API_KEY="test-key", VISION_API_URL="https://api.openai.com/v1/chat/completions", VISION_MODEL="test-model")
+	def test_retries_once_after_openai_rate_limit(self):
+		from urllib import error
+		rate_limited = error.HTTPError(
+			"https://api.openai.com/v1/chat/completions",
+			429,
+			"Rate limited",
+			{"Retry-After": "1"},
+			MagicMock(read=MagicMock(return_value=json.dumps({"error": {"message": "Rate limit reached"}}).encode("utf-8"))),
+		)
+		provider_response = MagicMock()
+		provider_response.__enter__.return_value.read.return_value = json.dumps({
+			"choices": [{"message": {"content": '{"name":"Retried Wine","year":2024}'}}],
+		}).encode("utf-8")
+		with patch("cellar.vision.request.urlopen", side_effect=[rate_limited, provider_response]) as open_url, patch("cellar.vision.time.sleep", return_value=None):
+			result = extract_product_from_image(b"jpeg-data", "image/jpeg")
+		self.assertEqual(result["name"], "Retried Wine")
+		self.assertEqual(open_url.call_count, 2)
 
 	@override_settings(VISION_API_KEY="test-key", VISION_API_URL="https://vision.example/v1/chat/completions", VISION_MODEL="test-model")
 	def test_retries_payload_without_unsupported_options(self):
