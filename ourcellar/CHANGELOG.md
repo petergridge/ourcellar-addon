@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.20
+
+- Fixed saved front and back labels by submitting image files with the product form.
+
 ## 1.1.19
 
 - Fixed saved label thumbnail URLs in inventory popups and product edit pages.
