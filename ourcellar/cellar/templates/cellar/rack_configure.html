@@ -111,7 +111,8 @@
             </div>
             <button type="button" class="btn btn-outline-primary btn-sm" onclick="PostAction('ar', '')"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add row</button>
             <button type="button" class="btn btn-outline-danger btn-sm" onclick="PostAction('dr', '')" {% if not can_remove_row %}disabled{% endif %}><i class="bi bi-dash-lg me-1" aria-hidden="true"></i>Remove row</button>
-            <button type="button" class="btn btn-outline-primary btn-sm" onclick="PostAction('ac', '')"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add column</button>
+            <button type="button" class="btn btn-outline-primary btn-sm" onclick="PostAction('acl', '')"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Add column left</button>
+            <button type="button" class="btn btn-outline-primary btn-sm" onclick="PostAction('ac', '')"><i class="bi bi-arrow-right me-1" aria-hidden="true"></i>Add column right</button>
             <button type="button" class="btn btn-outline-danger btn-sm" onclick="PostAction('dc', '')" {% if not can_remove_column %}disabled{% endif %}><i class="bi bi-dash-lg me-1" aria-hidden="true"></i>Remove column</button>
             </div>
 

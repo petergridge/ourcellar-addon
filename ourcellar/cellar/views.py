@@ -489,7 +489,7 @@ class RackConfigure(LoginRequiredMixin,UserPassesTestMixin,TemplateView):
         pk = request.POST.get('cellid')
         rack = get_object_or_404(models.Rack, pk=rack_pk)       
 
-        if action in ('ar', 'ac'):
+        if action in ('ar', 'ac', 'acl'):
             new_capacity = request.POST.get('new_capacity', '2')
             if new_capacity not in ('1', '2', 'disable'):
                 return HttpResponseBadRequest('Invalid cell capacity')
@@ -544,10 +544,14 @@ class RackConfigure(LoginRequiredMixin,UserPassesTestMixin,TemplateView):
                 l = models.Location(active=cell_active,row=rows+1,column=x,rack=rack,capacity=capacity)
                 l.save()
         
-        if action == 'ac':
-            for x in range (1,rows+1):
-                l = models.Location(active=cell_active,row=x,column=columns+1,rack=rack,capacity=capacity)
-                l.save()
+        if action in ('ac', 'acl'):
+            with transaction.atomic():
+                if action == 'acl':
+                    qs.update(column=F('column') + 1)
+                new_column = 1 if action == 'acl' else columns + 1
+                for x in range (1,rows+1):
+                    l = models.Location(active=cell_active,row=x,column=new_column,rack=rack,capacity=capacity)
+                    l.save()
 
         if action == 'dr' and qs.exclude(row=rows).exists():
             models.Location.objects \

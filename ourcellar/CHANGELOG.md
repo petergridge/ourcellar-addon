@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.22
+
+- Add rack columns on the left or right while preserving existing bottles.
+
 ## 1.1.21
 
 - Show each rack's bottle capacity on the Racks page.
