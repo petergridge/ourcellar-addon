@@ -80,7 +80,8 @@
             {% for side, label_image in label_images.items %}
             <button type="button" class="label-thumbnail-button"
                     aria-label="View saved {{ side }} label"
-                    onclick="openLabelViewer('{% url 'cellar:product-label-image' label_image.pk %}', '{{ side|title }} label')">
+                    data-label-image-url="{% url 'cellar:product-label-image' label_image.pk %}"
+                    data-label-image-title="{{ side|title }} label">
                 <img src="{% url 'cellar:product-label-image' label_image.pk %}" alt="Saved {{ side }} bottle label">
             </button>
             {% endfor %}

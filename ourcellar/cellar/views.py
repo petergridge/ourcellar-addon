@@ -2240,7 +2240,11 @@ def AJAXCellInfo(request, pk):
             'instock': inventory_queryset.filter(status=models.Inventory.INSTOCK).count(),
             'product_pk': product.pk,
             'label_images': [
-                {'pk': image['pk'], 'side': image['side']}
+                {
+                    'pk': image['pk'],
+                    'side': image['side'],
+                    'url': reverse('cellar:product-label-image', args=[image['pk']]),
+                }
                 for image in label_images
             ],
         })

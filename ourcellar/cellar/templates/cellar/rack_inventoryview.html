@@ -206,7 +206,7 @@
                 const strip = document.createElement("div");
                 strip.className = "label-thumbnail-strip";
                 for (const labelImage of item.label_images) {
-                    const imageUrl = `cellar/product/label-image/${labelImage.pk}/`;
+                    const imageUrl = labelImage.url;
                     const button = document.createElement("button");
                     button.type = "button";
                     button.className = "label-thumbnail-button";

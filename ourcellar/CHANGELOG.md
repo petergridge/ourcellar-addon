@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.19
+
+- Fixed saved label thumbnail URLs in inventory popups and product edit pages.
+- Added delegated iPad and phone-friendly label viewer handling.
+
 ## 1.1.18
 
 - Added compact saved-label thumbnails to inventory popups and product pages.

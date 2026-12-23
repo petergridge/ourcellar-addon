@@ -939,6 +939,8 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertContains(product_response, 'class="label-thumbnail-button"')
 		self.assertContains(product_response, f'/cellar/product/label-image/{front.pk}/')
 		self.assertContains(product_response, f'/cellar/product/label-image/{back.pk}/')
+		self.assertContains(product_response, 'data-label-image-url="/cellar/product/label-image/')
+		self.assertContains(product_response, "document.addEventListener('click', function (event)")
 
 		other_owner = User.objects.create_user(username="other-label-image-owner")
 		other_cellar = Cellar.objects.create(name="Other Label Cellar", owner=other_owner)
@@ -2226,6 +2228,20 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertEqual(response.status_code, 200)
 		label_ids = {(image['pk'], image['side']) for image in response.json()['label_images']}
 		self.assertEqual(label_ids, {(front.pk, 'front'), (back.pk, 'back')})
+		for image in response.json()['label_images']:
+			self.assertEqual(image['url'], f"/cellar/product/label-image/{image['pk']}/")
+
+		ingress_response = self.client.post(
+			f"/cellar/info/{location.pk}/",
+			data='{"payload": {}}',
+			content_type="application/json",
+			HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+			HTTP_X_FORWARDED_PREFIX="/api/hassio_ingress/test-token",
+			REMOTE_ADDR="172.30.32.2",
+		)
+		self.assertEqual(ingress_response.status_code, 200)
+		for image in ingress_response.json()['label_images']:
+			self.assertEqual(image['url'], f"/cellar/product/label-image/{image['pk']}/")
 
 	def test_inventory_cell_ajax_returns_product_details(self):
 		owner = User.objects.create_user(username="inventory-details-user")

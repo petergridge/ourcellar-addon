@@ -722,10 +722,18 @@
   <script>
     function openLabelViewer(imageUrl, title) {
       const modalElement = document.getElementById('labelViewerModal');
-      document.getElementById('labelViewerImage').src = imageUrl;
+      const viewerImage = document.getElementById('labelViewerImage');
+      viewerImage.removeAttribute('src');
+      viewerImage.src = imageUrl;
       document.getElementById('labelViewerTitle').textContent = title || 'Bottle label';
       bootstrap.Modal.getOrCreateInstance(modalElement).show();
     }
+
+    document.addEventListener('click', function (event) {
+      const button = event.target.closest('[data-label-image-url]');
+      if (!button) return;
+      openLabelViewer(button.dataset.labelImageUrl, button.dataset.labelImageTitle);
+    });
   </script>
 
   {% block script %}
