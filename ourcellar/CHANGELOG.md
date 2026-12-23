@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.26
+
+- Show identical bottles' details and labels once while retaining position-specific pick controls.
+
 ## 1.1.25
 
 - Added search to the Styles and Regions lists.

@@ -182,57 +182,73 @@
         }
 
         const items = data.items || [data];
+        const products = new Map();
         for (const item of items) {
+            const key = item.product_pk ?? Symbol();
+            if (!products.has(key)) products.set(key, []);
+            products.get(key).push(item);
+        }
+        for (const productItems of products.values()) {
+            const product = productItems[0];
             const row = document.createElement("div");
-            row.className = "d-flex align-items-center justify-content-between gap-3 mb-2";
+            row.className = "d-flex flex-wrap align-items-center justify-content-between gap-3 mb-2";
             const details = document.createElement("div");
             details.className = "flex-grow-1";
             details.style.minWidth = "0";
             details.style.overflowWrap = "anywhere";
-            const title = document.createElement(item.url ? "a" : "h4");
+            const title = document.createElement(product.url ? "a" : "h4");
             title.className = "h6 mb-1";
-            title.textContent = `${item.name} - ${item.year}`;
-            if (item.url) {
-                title.href = item.url;
+            title.textContent = `${product.name} - ${product.year}`;
+            if (product.url) {
+                title.href = product.url;
                 title.target = "_blank";
                 title.rel = "noopener noreferrer";
             }
             details.append(title);
             const summary = document.createElement("div");
-            summary.textContent = [item.style, item.reserved].filter(Boolean).join(" | ");
+            summary.textContent = [product.style, productItems.length === 1 ? product.reserved : ""].filter(Boolean).join(" | ");
             details.append(summary);
 
-            if (item.label_images && item.label_images.length) {
+            if (product.label_images && product.label_images.length) {
                 const strip = document.createElement("div");
                 strip.className = "label-thumbnail-strip";
-                for (const labelImage of item.label_images) {
+                for (const labelImage of product.label_images) {
                     const imageUrl = labelImage.url;
                     const button = document.createElement("button");
                     button.type = "button";
                     button.className = "label-thumbnail-button";
-                    button.setAttribute("aria-label", `View ${labelImage.side} label for ${item.name}`);
+                    button.setAttribute("aria-label", `View ${labelImage.side} label for ${product.name}`);
                     const thumbnail = document.createElement("img");
                     thumbnail.src = imageUrl;
-                    thumbnail.alt = `${labelImage.side} label for ${item.name}`;
+                    thumbnail.alt = `${labelImage.side} label for ${product.name}`;
                     button.append(thumbnail);
-                    button.addEventListener("click", () => openLabelViewer(imageUrl, `${item.name} ${labelImage.side} label`));
+                    button.addEventListener("click", () => openLabelViewer(imageUrl, `${product.name} ${labelImage.side} label`));
                     strip.append(button);
                 }
                 details.append(strip);
             }
 
             row.append(details);
-            if (canPick && item.reserved === "In Stock") {
-                const actions = document.createElement("div");
-                actions.className = "d-flex flex-wrap gap-2 flex-shrink-0";
-                const reserveButton = document.createElement("button");
-                reserveButton.type = "button";
-                reserveButton.className = "btn btn-outline-primary btn-sm";
-                reserveButton.textContent = "Add to pick list";
-                reserveButton.setAttribute("aria-label", `Add ${item.name}, slot ${item.slot}, to pick list`);
-                reserveButton.addEventListener("click", () => Reserve(cell, item.slot));
-                actions.append(reserveButton);
-                if (canPick) {
+            const positions = document.createElement("div");
+            positions.className = "d-flex flex-column gap-2";
+            for (const item of productItems) {
+                const position = document.createElement("div");
+                if (productItems.length > 1) {
+                    const status = document.createElement("div");
+                    status.className = "small text-body-secondary";
+                    status.textContent = `Position ${item.slot}: ${item.reserved}`;
+                    position.append(status);
+                }
+                if (canPick && item.reserved === "In Stock") {
+                    const actions = document.createElement("div");
+                    actions.className = "d-flex flex-wrap gap-2 flex-shrink-0";
+                    const reserveButton = document.createElement("button");
+                    reserveButton.type = "button";
+                    reserveButton.className = "btn btn-outline-primary btn-sm";
+                    reserveButton.textContent = "Add to pick list";
+                    reserveButton.setAttribute("aria-label", `Add ${item.name}, slot ${item.slot}, to pick list`);
+                    reserveButton.addEventListener("click", () => Reserve(cell, item.slot));
+                    actions.append(reserveButton);
                     const pickButton = document.createElement("button");
                     pickButton.type = "button";
                     pickButton.className = "btn btn-primary btn-sm";
@@ -240,9 +256,11 @@
                     pickButton.setAttribute("aria-label", `Pick ${item.name}, slot ${item.slot}`);
                     pickButton.addEventListener("click", () => PickBottle(cell, user, item.slot));
                     actions.append(pickButton);
+                    position.append(actions);
                 }
-                row.append(actions);
+                positions.append(position);
             }
+            row.append(positions);
             modalHeader.append(row);
         }
 
@@ -268,7 +286,7 @@
             container.append(table);
         };
 
-        const regionRows = items
+        const regionRows = Array.from(products.values(), (productItems) => productItems[0])
             .filter((item) => item.country || item.state || item.region)
             .map((item) => [item.name, item.country, item.state, item.region]);
         renderDetailsTable("csr", ["Product", "Country", "State", "Region"], regionRows);

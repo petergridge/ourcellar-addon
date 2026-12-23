@@ -2659,6 +2659,37 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertContains(rack_page, 'pickButton.addEventListener("click", () => PickBottle(cell, user, item.slot));')
 		self.assertNotContains(rack_page, "Reserve ' + item.name")
 
+	def test_inventory_popup_keeps_identical_bottle_positions_independent(self):
+		owner = User.objects.create_user(username="inventory-grouped-popup-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
+		style = Style.objects.create(name="Grouped Popup Style", cellar=cellar)
+		product = Product.objects.create(cellar=cellar, name="Grouped Popup Wine", style=style)
+		front = ProductLabelImage.objects.create(product=product, side=ProductLabelImage.FRONT)
+		first = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.INSTOCK)
+		second = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.INSTOCK)
+		location = Location.objects.get(rack=rack, row=1, column=1)
+		location.inventory = first
+		location.inventory2 = second
+		location.save(update_fields=["inventory", "inventory2"])
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		info_url = f"/cellar/info/{location.pk}/"
+		headers = {"HTTP_X_REQUESTED_WITH": "XMLHttpRequest"}
+		response = self.client.post(info_url, data='{"payload": {}}', content_type="application/json", **headers)
+		items = response.json()["items"]
+		self.assertEqual([item["slot"] for item in items], [1, 2])
+		self.assertEqual([item["product_pk"] for item in items], [product.pk, product.pk])
+		self.assertEqual([item["label_images"][0]["pk"] for item in items], [front.pk, front.pk])
+
+		for slot, bottle in ((2, second), (1, first)):
+			response = self.client.post(f"/cellar/pick/{location.pk}/", data=json.dumps({"payload": {"slot": slot}}),
+				content_type="application/json", **headers)
+			self.assertEqual(response.status_code, 200)
+			bottle.refresh_from_db()
+			self.assertEqual(bottle.status, Inventory.SUPPLIED)
+
 	def test_reservation_add_with_csrf(self):
 		owner = User.objects.create_user(username="reservation-csrf-user")
 		create_default_cellar_and_rack(owner)
