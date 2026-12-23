@@ -1256,6 +1256,68 @@ class DefaultCellarBootstrapTests(TestCase):
 			403,
 		)
 
+	def test_product_edit_removes_selected_image_and_can_replace_another(self):
+		with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+			owner = User.objects.create_user(username="edit-label-removal-user")
+			create_default_cellar_and_rack(owner)
+			cellar = Cellar.objects.get(owner=owner)
+			style = Style.objects.create(name="Edit Label Style", cellar=cellar)
+			product = Product.objects.create(cellar=cellar, name="Edit Label Wine", style=style)
+			front = ProductLabelImage.objects.create(product=product, side=ProductLabelImage.FRONT)
+			front.image.save("front.jpg", SimpleUploadedFile("front.jpg", b"front"))
+			back = ProductLabelImage.objects.create(product=product, side=ProductLabelImage.BACK)
+			back.image.save("back.jpg", SimpleUploadedFile("back.jpg", b"back"))
+			front_path, back_path = Path(front.image.path), Path(back.image.path)
+			self.client.force_login(owner)
+			self.client.get("/cellar/r")
+			url = f"/cellar/product/{product.pk}/"
+			page = self.client.get(url)
+			self.assertContains(page, 'name="remove_label_sides"', count=2)
+			data = {"cellar": cellar.pk, "name": product.name, "year": "2020", "vinyard": "",
+				"csr": "", "style": style.pk, "current_value": "0", "producer_url": "",
+				"remove_label_sides": "front"}
+			with self.captureOnCommitCallbacks(execute=True):
+				invalid = self.client.post(url, {**data, "name": ""})
+			self.assertEqual(invalid.status_code, 200)
+			self.assertTrue(front_path.exists())
+			self.assertContains(invalid, 'id="remove-label-front" checked')
+			with self.captureOnCommitCallbacks(execute=True):
+				response = self.client.post(url, data)
+			self.assertEqual(response.status_code, 302)
+			self.assertFalse(front_path.exists())
+			self.assertFalse(ProductLabelImage.objects.filter(pk=front.pk).exists())
+			self.assertTrue(back_path.exists())
+			with self.captureOnCommitCallbacks(execute=True):
+				response = self.client.post(url, {**data, "remove_label_sides": "back", "save_label_images": "on",
+					"back_label_image": SimpleUploadedFile("back.jpg", b"new-back", content_type="image/jpeg")})
+			self.assertEqual(response.status_code, 302)
+			self.assertFalse(back_path.exists())
+			replacement = ProductLabelImage.objects.get(product=product, side=ProductLabelImage.BACK)
+			with replacement.image.open("rb") as saved_image:
+				self.assertEqual(saved_image.read(), b"new-back")
+
+	def test_image_removal_rejects_other_cellars_and_read_only(self):
+		with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+			owner = User.objects.create_user(username="label-removal-access-user")
+			create_default_cellar_and_rack(owner)
+			cellar = Cellar.objects.get(owner=owner)
+			other_cellar = Cellar.objects.create(name="Other Label Removal Cellar", owner=owner)
+			style = Style.objects.create(name="Label Removal Access Style", cellar=cellar)
+			other = Product.objects.create(cellar=other_cellar, name="Other Label Removal Wine", style=style)
+			image = ProductLabelImage.objects.create(product=other, side=ProductLabelImage.FRONT)
+			image.image.save("other.jpg", SimpleUploadedFile("other.jpg", b"other"))
+			image_path = Path(image.image.path)
+			self.client.force_login(owner)
+			self.client.get("/cellar/r")
+			self.assertEqual(self.client.get(f"/cellar/product/{other.pk}/").status_code, 404)
+			self.assertEqual(self.client.post(f"/cellar/product/delete/{other.pk}/", {"delete_label_images": "on"}).status_code, 404)
+			self.assertTrue(image_path.exists())
+			product = Product.objects.create(cellar=cellar, name="Read Only Label Wine", style=style)
+			read_only = Role.objects.get(name="Read Only", namespace="cellar")
+			self.client.get(f"/help/role/{read_only.pk}/")
+			self.assertEqual(self.client.post(f"/cellar/product/{product.pk}/", {"remove_label_sides": "front"}).status_code, 403)
+			self.assertEqual(self.client.post(f"/cellar/product/delete/{product.pk}/", {"delete_label_images": "on"}).status_code, 403)
+
 	def test_promoting_user_to_staff_adds_admin_without_changing_active_role(self):
 		user = User.objects.create_user(username="promoted-admin-user")
 		create_default_cellar_and_rack(user)
@@ -2137,6 +2199,8 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.client.force_login(owner)
 		response = self.client.get("/cellar/product/list/")
 		self.assertContains(response, f'data-bs-recordpath="/cellar/product/delete/{product.pk}/"')
+		self.assertContains(response, 'name="delete_label_images"')
+		self.assertContains(response, 'archive-product-prompt')
 		response = self.client.post(f"/cellar/product/delete/{product.pk}/")
 		self.assertRedirects(response, "/cellar/product/list/", fetch_redirect_response=False)
 		product.refresh_from_db()
@@ -2147,6 +2211,76 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertRedirects(response, "/cellar/product/list/", fetch_redirect_response=False)
 		product.refresh_from_db()
 		self.assertTrue(product.active)
+
+	def test_archiving_removes_saved_images_only_when_requested(self):
+		with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+			owner = User.objects.create_user(username="archive-label-user")
+			create_default_cellar_and_rack(owner)
+			cellar = Cellar.objects.get(owner=owner)
+			style = Style.objects.create(name="Archive Label Style", cellar=cellar)
+			product = Product.objects.create(cellar=cellar, name="Archive Label Wine", style=style)
+			image = ProductLabelImage.objects.create(product=product, side=ProductLabelImage.FRONT)
+			image.image.save("front.jpg", SimpleUploadedFile("front.jpg", b"image"))
+			path = Path(image.image.path)
+			back = ProductLabelImage.objects.create(product=product, side=ProductLabelImage.BACK)
+			back.image.save("back.jpg", SimpleUploadedFile("back.jpg", b"back"))
+			back_path = Path(back.image.path)
+			self.client.force_login(owner)
+			self.client.get("/cellar/r")
+			with self.captureOnCommitCallbacks(execute=True):
+				response = self.client.post(f"/cellar/product/delete/{product.pk}/")
+			self.assertEqual(response.status_code, 302)
+			self.assertTrue(path.exists())
+			self.assertTrue(back_path.exists())
+			self.assertTrue(ProductLabelImage.objects.filter(pk=image.pk).exists())
+			with self.captureOnCommitCallbacks(execute=True):
+				response = self.client.post(f"/cellar/product/delete/{product.pk}/", {"delete_label_images": "on"})
+			self.assertEqual(response.status_code, 302)
+			self.assertFalse(path.exists())
+			self.assertFalse(back_path.exists())
+			self.assertFalse(ProductLabelImage.objects.filter(pk=image.pk).exists())
+			self.assertFalse(ProductLabelImage.objects.filter(pk=back.pk).exists())
+
+	def test_archive_keeps_a_file_referenced_by_another_product(self):
+		with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+			owner = User.objects.create_user(username="shared-label-removal-user")
+			create_default_cellar_and_rack(owner)
+			cellar = Cellar.objects.get(owner=owner)
+			style = Style.objects.create(name="Shared Label Style", cellar=cellar)
+			first = Product.objects.create(cellar=cellar, name="First Shared Label Wine", style=style)
+			second = Product.objects.create(cellar=cellar, name="Second Shared Label Wine", style=style)
+			image = ProductLabelImage.objects.create(product=first, side=ProductLabelImage.FRONT)
+			image.image.save("shared.jpg", SimpleUploadedFile("shared.jpg", b"shared"))
+			image_path = Path(image.image.path)
+			other_image = ProductLabelImage.objects.create(product=second, side=ProductLabelImage.FRONT, image=image.image.name)
+			self.client.force_login(owner)
+			self.client.get("/cellar/r")
+			with self.captureOnCommitCallbacks(execute=True):
+				response = self.client.post(f"/cellar/product/delete/{first.pk}/", {"delete_label_images": "on"})
+			self.assertEqual(response.status_code, 302)
+			self.assertTrue(image_path.exists())
+			self.assertTrue(ProductLabelImage.objects.filter(pk=other_image.pk).exists())
+
+	def test_image_removal_requires_csrf(self):
+		with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+			owner = User.objects.create_user(username="label-removal-csrf-user")
+			create_default_cellar_and_rack(owner)
+			cellar = Cellar.objects.get(owner=owner)
+			style = Style.objects.create(name="CSRF Label Style", cellar=cellar)
+			product = Product.objects.create(cellar=cellar, name="CSRF Label Wine", style=style)
+			image = ProductLabelImage.objects.create(product=product, side=ProductLabelImage.FRONT)
+			image.image.save("front.jpg", SimpleUploadedFile("front.jpg", b"image"))
+			image_path = Path(image.image.path)
+			client = Client(enforce_csrf_checks=True)
+			client.force_login(owner)
+			client.get("/cellar/r")
+			self.assertEqual(client.post(f"/cellar/product/delete/{product.pk}/", {"delete_label_images": "on"}).status_code, 403)
+			self.assertTrue(image_path.exists())
+			with self.captureOnCommitCallbacks(execute=True):
+				response = client.post(f"/cellar/product/delete/{product.pk}/", {"delete_label_images": "on"},
+					HTTP_X_CSRFTOKEN=client.cookies["csrftoken"].value)
+			self.assertEqual(response.status_code, 302)
+			self.assertFalse(image_path.exists())
 
 	def test_product_list_query_count_is_bounded(self):
 		owner = User.objects.create_user(username="product-query-count-user")

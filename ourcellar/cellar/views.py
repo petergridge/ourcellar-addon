@@ -1138,12 +1138,21 @@ class ProductUpdateView(LoginRequiredMixin,UserPassesTestMixin,UpdateView):
         kwargs['cellar'] = self.request.session['cellar']
         return kwargs
 
+    def get_queryset(self):
+        cellar_id = self.request.session.get('cellar')
+        if not self.request.user.is_staff and not models.CellarUser.objects.filter(
+            cellar_id=cellar_id, user=self.request.user, active=True,
+        ).exists():
+            return models.Product.objects.none()
+        return super().get_queryset().filter(cellar_id=cellar_id)
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context['label_images'] = {
             image.side: image
             for image in self.object.label_images.select_related('uploaded_by').all()
         }
+        context['removed_label_sides'] = self.request.POST.getlist('remove_label_sides')
         context['vision_enabled'] = bool(
             settings.VISION_API_KEY.strip()
             and settings.VISION_API_URL.strip()
@@ -1152,19 +1161,25 @@ class ProductUpdateView(LoginRequiredMixin,UserPassesTestMixin,UpdateView):
         return context
 
     def form_valid(self, form):
-        self.object = form.save()
-        if self.request.POST.get('save_label_images') == 'on':
-            from django.core.files.base import ContentFile
-            for side in ('front', 'back'):
-                uploaded = self.request.FILES.get(f'{side}_label_image')
-                if uploaded:
-                    image_record, _ = models.ProductLabelImage.objects.update_or_create(
-                        product=self.object,
-                        side=side,
-                        defaults={'uploaded_by': self.request.user},
-                    )
-                    image_record.image.save(uploaded.name, ContentFile(uploaded.read(MAX_IMAGE_BYTES + 1)), save=True)
-        return super().form_valid(form)
+        if form.cleaned_data['cellar'].pk != self.object.cellar_id:
+            form.add_error('cellar', 'The product must remain in its current cellar.')
+            return self.form_invalid(form)
+        with transaction.atomic():
+            self.object = form.save()
+            sides = set(self.request.POST.getlist('remove_label_sides')) & {'front', 'back'}
+            _delete_product_label_images(self.object.label_images.filter(side__in=sides))
+            if self.request.POST.get('save_label_images') == 'on':
+                from django.core.files.base import ContentFile
+                for side in ('front', 'back'):
+                    uploaded = self.request.FILES.get(f'{side}_label_image')
+                    if uploaded:
+                        image_record, _ = models.ProductLabelImage.objects.update_or_create(
+                            product=self.object,
+                            side=side,
+                            defaults={'uploaded_by': self.request.user},
+                        )
+                        image_record.image.save(uploaded.name, ContentFile(uploaded.read(MAX_IMAGE_BYTES + 1)), save=True)
+            return super().form_valid(form)
 
 class ProductCopyView(LoginRequiredMixin,UserPassesTestMixin,CreateView):
     login_url = '/'
@@ -1201,6 +1216,17 @@ class ProductCopyView(LoginRequiredMixin,UserPassesTestMixin,CreateView):
         target = reverse('cellar:purchase-add', args=[self.object.pk])
         return HttpResponseRedirect(target) 
     
+def _delete_product_label_images(images):
+    for image in images:
+        storage, filename = image.image.storage, image.image.name
+        image.delete()
+        if filename:
+            def delete_file(storage=storage, filename=filename):
+                if not models.ProductLabelImage.objects.filter(image=filename).exists():
+                    storage.delete(filename)
+            transaction.on_commit(delete_file)
+
+
 class ProductDeleteView(LoginRequiredMixin,UserPassesTestMixin,View):
     login_url = '/'
     model = models.Product
@@ -1215,9 +1241,17 @@ class ProductDeleteView(LoginRequiredMixin,UserPassesTestMixin,View):
     def post(self, request, *args, **kwargs):   
         #mark rack as inactive
         pk = self.kwargs.get('pk')
-        product = get_object_or_404(models.Product, pk=pk)
-        product.active = False
-        product.save()
+        cellar_id = request.session.get('cellar')
+        if not request.user.is_staff and not models.CellarUser.objects.filter(
+            cellar_id=cellar_id, user=request.user, active=True,
+        ).exists():
+            return HttpResponseForbidden('Access denied.')
+        product = get_object_or_404(models.Product, pk=pk, cellar_id=cellar_id)
+        with transaction.atomic():
+            product.active = False
+            product.save(update_fields=['active'])
+            if request.POST.get('delete_label_images') == 'on':
+                _delete_product_label_images(product.label_images.all())
 
         return HttpResponseRedirect(reverse_lazy('cellar:product-list'))
 

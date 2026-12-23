@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.27
+
+- Allow saved label images to be deleted individually or when archiving a product.
+
 ## 1.1.26
 
 - Show identical bottles' details and labels once while retaining position-specific pick controls.

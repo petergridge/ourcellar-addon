@@ -80,14 +80,22 @@
         <h2 class="h5 mb-3">Saved bottle labels</h2>
         <div class="label-thumbnail-strip">
             {% for side, label_image in label_images.items %}
+            <div class="d-flex flex-column gap-1">
             <button type="button" class="label-thumbnail-button"
                     aria-label="View saved {{ side }} label"
                     data-label-image-url="{% url 'cellar:product-label-image' label_image.pk %}"
                     data-label-image-title="{{ side|title }} label">
                 <img src="{% url 'cellar:product-label-image' label_image.pk %}" alt="Saved {{ side }} bottle label">
             </button>
+              <label class="form-check-label small" for="remove-label-{{ side }}">
+                <input class="form-check-input" type="checkbox" name="remove_label_sides" value="{{ side }}"
+                     id="remove-label-{{ side }}" {% if side in removed_label_sides %}checked{% endif %}>
+                Remove {{ side }} label
+              </label>
+              </div>
             {% endfor %}
         </div>
+            <p class="small text-body-secondary mt-2 mb-0">Selected images are permanently deleted when you save.</p>
     </section>
     {% endif %}
         {% bootstrap_form form layout="horizontal" %}

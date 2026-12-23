@@ -59,6 +59,12 @@ device, take a clear photo, and choose **Read label**. Review every extracted
 field before saving. AI is helpful, but it has not tasted the wine and may still
 mistake a decorative word for the actual product name.
 
+To remove a saved label image, edit the product, select **Remove front label**
+or **Remove back label**, and save. When archiving a product, select **Also
+permanently delete saved label images?** to remove all of its saved labels;
+leave it unchecked to keep them for a later restore. Removing a label deletes
+its file from media storage unless another saved label still references it.
+
 ### 4. Record the purchase
 
 After saving a new product, HA Cellar opens **Add purchase**. Record the date,
