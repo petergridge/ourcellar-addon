@@ -1,9 +1,5 @@
 # Changelog
 
-## 1.1.24
-
-- Added optional drinking windows, cellaring notes and cited wine detail search.
-
 ## 1.1.23
 
 - Added optional WLED row and column lights for the next bottle on a pick list.

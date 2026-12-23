@@ -39,7 +39,6 @@ from cellar.vision import (
     extract_product_from_image,
 )
 from cellar.wled import WLEDError, sync_pick_lights
-from cellar.wine_research import WineResearchError, find_wine_details
 from cellar.inventory_service import (
     InventoryTransitionError,
     reserve_bottle,
@@ -984,28 +983,6 @@ def _matched_product_fields(extracted, cellar):
         'confidence': confidence,
         'raw_text': extracted.get('raw_text') if isinstance(extracted.get('raw_text'), str) else '',
     }
-
-
-@login_required(login_url='/')
-@require_POST
-def ProductWineResearchView(request):
-    if not (has_access2(app_name, 'product-add', request.user) or
-            has_access2(app_name, 'product-update', request.user)):
-        return JsonResponse({'status': 'ERROR', 'message': 'Access denied.'}, status=403)
-    cellar = get_object_or_404(models.Cellar, pk=request.session.get('cellar'), active=True)
-    if not request.user.is_staff and not models.CellarUser.objects.filter(
-        cellar=cellar, user=request.user, active=True,
-    ).exists():
-        return JsonResponse({'status': 'ERROR', 'message': 'Access denied.'}, status=403)
-    identity = {field: request.POST.get(field, '').strip()[:200]
-                for field in ('name', 'vinyard', 'year', 'region')}
-    if not identity['name'] or not identity['vinyard'] or not identity['year'].isdigit() or not 1950 <= int(identity['year']) <= 2100:
-        return JsonResponse({'status': 'ERROR', 'message': 'Enter the wine name, producer and vintage before searching.'}, status=400)
-    try:
-        result = find_wine_details(identity)
-    except WineResearchError as exc:
-        return JsonResponse({'status': 'ERROR', 'message': str(exc)}, status=502)
-    return JsonResponse({'status': 'OK', **result})
 
 
 @login_required(login_url='/')

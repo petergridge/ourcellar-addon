@@ -42,7 +42,6 @@ urlpatterns = [
     url(r'^product/list/archived$', views.ProductFilterExListView.as_view(), name="product-list-archived" ),
     url(r'^product/add/$', views.ProductCreateView.as_view(), name="product-add" ),
     url(r'^product/analyze-label/$', views.ProductLabelAnalyzeView, name="product-label-analyze" ),
-    url(r'^product/find-wine-details/$', views.ProductWineResearchView, name="product-wine-research" ),
     url(r'^product/label-image/(?P<pk>[0-9]+)/$', views.ProductLabelImageView, name="product-label-image" ),
     url(r'^product/(?P<pk>[0-9]+)/use-unracked/$', views.ProductUseUnrackedView, name="product-use-unracked" ),
     url(r'^product/(?P<pk>[0-9]+)/$', views.ProductUpdateView.as_view(), name="product-update" ),

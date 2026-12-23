@@ -217,10 +217,6 @@ class Product_Form(forms.ModelForm):
             'style',
             'current_value',
             'producer_url',
-            'drinking_window',
-            'drinking_window_source',
-            'cellaring_notes',
-            'cellaring_notes_source',
             'cellar',
         ]
         widgets = {
@@ -228,10 +224,6 @@ class Product_Form(forms.ModelForm):
             'name': forms.TextInput(attrs={"class":"p-1 form-control"}),
             'vinyard': forms.TextInput(attrs={"class":"p-1 form-control"}),
             'producer_url': forms.TextInput(attrs={"class":"p-1 form-control",'placeholder': 'Search'}),
-            'drinking_window': forms.TextInput(attrs={"class":"p-1 form-control"}),
-            'drinking_window_source': forms.Textarea(attrs={"class":"p-1 form-control", "rows": 2}),
-            'cellaring_notes': forms.Textarea(attrs={"class":"p-1 form-control", "rows": 3}),
-            'cellaring_notes_source': forms.Textarea(attrs={"class":"p-1 form-control", "rows": 2}),
             'current_value': forms.TextInput(attrs={"class":"p-1 form-control"}),
             'style': forms.Select(attrs={"class":"p-1 form-select"}),
             'csr': CSRWidget(attrs={"class":"p-1 form-control"}),
@@ -267,10 +259,6 @@ class Product_Update_Form(forms.ModelForm):
             'style',
             'current_value',
             'producer_url',
-            'drinking_window',
-            'drinking_window_source',
-            'cellaring_notes',
-            'cellaring_notes_source',
             'cellar',
         ]
         widgets = {
@@ -278,10 +266,6 @@ class Product_Update_Form(forms.ModelForm):
             'name': forms.TextInput(attrs={"class":"p-1 form-control"}),
             'vinyard': forms.TextInput(attrs={"class":"p-1 form-control"}),
             'producer_url': forms.TextInput(attrs={"class":"p-1 form-control",'placeholder': 'example.com.au'}),
-            'drinking_window': forms.TextInput(attrs={"class":"p-1 form-control"}),
-            'drinking_window_source': forms.Textarea(attrs={"class":"p-1 form-control", "rows": 2}),
-            'cellaring_notes': forms.Textarea(attrs={"class":"p-1 form-control", "rows": 3}),
-            'cellaring_notes_source': forms.Textarea(attrs={"class":"p-1 form-control", "rows": 2}),
             'current_value': forms.TextInput(attrs={"class":"p-1 form-control"}),
             'style': forms.Select(attrs={"class":"p-1 form-select"}),
             'csr': CSRWidget(attrs={"class":"p-1 form-control",'placeholder': 'Select Country, State, Region'}),

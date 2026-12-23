@@ -75,22 +75,6 @@
         </details>
     </section>
     {% endif %}
-    {% if vision_enabled %}
-    <section class="mb-3" aria-labelledby="wine-details-title">
-      <h2 id="wine-details-title" class="h5">Wine details</h2>
-      <p class="small text-body-secondary">Search sends the wine identity to OpenAI and may incur charges. Results may be incorrect; check the vintage and sources.</p>
-      <button class="btn btn-outline-primary btn-sm" id="find-wine-details" type="button"><i class="bi bi-search me-1" aria-hidden="true"></i>Find wine details</button>
-      <span class="small text-body-secondary" id="wine-details-status" role="status"></span>
-      <div id="wine-details-review" class="d-none mt-3">
-        <p class="small mb-2">Select text in the result, then choose where to use it. Save the product separately.</p>
-        <div id="wine-details-result" class="border rounded p-3 mb-2" style="white-space: pre-wrap; overflow-wrap: anywhere;"></div>
-        <div class="d-flex flex-wrap gap-2">
-          <button class="btn btn-outline-secondary btn-sm" type="button" data-wine-field="drinking_window">Use selection for drinking window</button>
-          <button class="btn btn-outline-secondary btn-sm" type="button" data-wine-field="cellaring_notes">Use selection for cellaring notes</button>
-        </div>
-      </div>
-    </section>
-    {% endif %}
     {% if form.instance.pk and label_images %}
     <section class="form-panel mb-3" aria-label="Saved bottle labels">
         <h2 class="h5 mb-3">Saved bottle labels</h2>
@@ -118,98 +102,6 @@
 
 {% block script %}
 <script>
-  const wineSearchButton = document.getElementById('find-wine-details');
-  if (wineSearchButton) {
-    const wineStatus = document.getElementById('wine-details-status');
-    const wineReview = document.getElementById('wine-details-review');
-    const wineResult = document.getElementById('wine-details-result');
-    let wineSource = '';
-    let searchedIdentity = '';
-
-    function wineIdentity() {
-      const region = document.getElementById('id_csr');
-      return {
-        name: document.getElementById('id_name').value.trim(),
-        vinyard: document.getElementById('id_vinyard').value.trim(),
-        year: document.getElementById('id_year').value.trim(),
-        region: region && region.value ? region.selectedOptions[0].textContent.trim() : '',
-      };
-    }
-
-    wineSearchButton.addEventListener('click', async () => {
-      const identity = wineIdentity();
-      if (!identity.name || !identity.vinyard || !identity.year) {
-        wineStatus.textContent = 'Enter the wine name, producer and vintage before searching.';
-        return;
-      }
-      wineSearchButton.disabled = true;
-      wineReview.classList.add('d-none');
-      wineStatus.textContent = 'Searching...';
-      try {
-        const response = await fetch('{% url "cellar:product-wine-research" %}', {
-          method: 'POST', credentials: 'same-origin',
-          headers: {'X-CSRFToken': getCookie('csrftoken')},
-          body: new URLSearchParams(identity),
-        });
-        const result = await response.json();
-        if (!response.ok || result.status !== 'OK') throw new Error(result.message || 'Wine search failed.');
-        if (JSON.stringify(identity) !== JSON.stringify(wineIdentity())) throw new Error('Wine identity changed during the search. Search again.');
-        searchedIdentity = JSON.stringify(identity);
-        const characters = Array.from(result.text);
-        let position = 0;
-        wineResult.replaceChildren();
-        const citations = result.citations.slice().sort((first, second) => first.start - second.start);
-        for (const citation of citations) {
-          if (citation.start < position) continue;
-          wineResult.append(document.createTextNode(characters.slice(position, citation.start).join('')));
-          const link = document.createElement('a');
-          link.href = citation.url;
-          link.target = '_blank';
-          link.rel = 'noopener noreferrer';
-          link.textContent = characters.slice(citation.start, citation.end).join('');
-          link.title = citation.title;
-          wineResult.append(link);
-          position = citation.end;
-        }
-        wineResult.append(document.createTextNode(characters.slice(position).join('')));
-        wineSource = `Search retrieved ${result.retrieved}; verify source relevance:\n` +
-          [...new Set(citations.map(citation => citation.url))].join('\n');
-        wineReview.classList.remove('d-none');
-        wineStatus.textContent = `Retrieved ${result.retrieved}. Review the match and sources.`;
-      } catch (error) {
-        wineStatus.textContent = error.message || 'Wine search failed.';
-      } finally {
-        wineSearchButton.disabled = false;
-      }
-    });
-
-    document.querySelectorAll('[data-wine-field]').forEach(button => {
-      button.addEventListener('mousedown', event => event.preventDefault());
-      button.addEventListener('click', () => {
-        if (searchedIdentity !== JSON.stringify(wineIdentity())) {
-          wineStatus.textContent = 'Wine identity changed. Search again before applying details.';
-          return;
-        }
-        const selection = window.getSelection();
-        const selected = selection.toString().trim();
-        if (!selected || !wineResult.contains(selection.anchorNode) || !wineResult.contains(selection.focusNode)) {
-          wineStatus.textContent = 'Select text from the search result first.';
-          return;
-        }
-        const field = document.getElementById(`id_${button.dataset.wineField}`);
-        const source = document.getElementById(`id_${button.dataset.wineField}_source`);
-        if (field.maxLength > 0 && selected.length > field.maxLength) {
-          wineStatus.textContent = `The selection is too long for ${button.dataset.wineField.replaceAll('_', ' ')}.`;
-          return;
-        }
-        if ((field.value.trim() || source.value.trim()) && !window.confirm('Replace the existing value and its source?')) return;
-        field.value = selected;
-        source.value = wineSource;
-        wineStatus.textContent = 'Selection added. Review and save the product.';
-      });
-    });
-  }
-
   async function prepareLabelImage(image) {
     if (!window.createImageBitmap) return image;
     let bitmap;
