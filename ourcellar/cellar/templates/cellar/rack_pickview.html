@@ -91,6 +91,13 @@
       </ul>
     </div> -->
 
+    {% if wled_enabled and request_pk %}
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <span id="wled-status" class="small text-body-secondary" role="status">Updating rack lights...</span>
+        <button id="wled-refresh" type="button" class="btn btn-outline-secondary btn-sm" title="Refresh rack pick lights"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i><span class="visually-hidden">Refresh rack pick lights</span></button>
+        <button id="wled-off" type="button" class="btn btn-outline-secondary btn-sm" title="Turn off rack pick lights"><i class="bi bi-lightbulb-off" aria-hidden="true"></i><span class="visually-hidden">Turn off rack pick lights</span></button>
+    </div>
+    {% endif %}
     <div class="d-flex border border-1 rounded">
     <table class="rack">
     <tbody>
@@ -174,6 +181,43 @@
 {% block script %}
 <script> 
 
+    {% if wled_enabled and request_pk %}
+    let wledActive = true;
+    let wledRequest = Promise.resolve();
+    function syncPickLights(clear = false) {
+        if (!wledActive && !clear) return Promise.resolve();
+        wledRequest = wledRequest.then(async () => {
+            if (!wledActive && !clear) return;
+            const status = document.getElementById('wled-status');
+            status.textContent = 'Updating rack lights...';
+            try {
+                const response = await fetch('{% url "cellar:rack-wled-sync" rack_pk %}', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    keepalive: true,
+                    headers: { 'X-CSRFToken': getCookie('csrftoken'), 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: new URLSearchParams({ request_id: '{{ request_pk }}', clear: clear ? '1' : '0' }),
+                });
+                const result = await response.json();
+                if (!response.ok || result.status !== 'OK') throw new Error(result.message || 'Rack lights are unavailable.');
+                status.textContent = result.row === null ? 'Rack pick lights off.' : `Rack lights: row ${result.row}, column ${result.column}.`;
+            } catch (error) {
+                status.textContent = error.message || 'Rack lights are unavailable.';
+            }
+        });
+        return wledRequest;
+    }
+    document.getElementById('wled-off').addEventListener('click', function () {
+        wledActive = false;
+        syncPickLights(true);
+    });
+    document.getElementById('wled-refresh').addEventListener('click', function () {
+        wledActive = true;
+        syncPickLights();
+    });
+    syncPickLights();
+    {% endif %}
+
         function ChooseGroupedPick(cell, user, slots, pickList, groupedButton) {
                 const availableSlots = slots.split(',').filter(Boolean).map(Number);
                 if (availableSlots.length === 1) {
@@ -247,7 +291,13 @@
             slotElement.classList.add('unused');
             slotElement.classList.remove('pick-highlight');
             slotElement.disabled = true;
+                {% if wled_enabled and request_pk %}
+                const lightUpdate = syncPickLights();
+                {% endif %}
                 if (reloadAfterPick) {
+                    {% if wled_enabled and request_pk %}
+                    await lightUpdate;
+                    {% endif %}
                     window.location.reload();
                     return;
                 }

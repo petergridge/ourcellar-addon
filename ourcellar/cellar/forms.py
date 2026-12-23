@@ -1,6 +1,7 @@
 from django import forms
 #from django.forms.models import ModelChoiceIterator
 from cellar import models 
+from cellar.wled import WLEDConfigurationError, validate_wled_address
 from django.contrib.auth.models import User, Group
 from django.forms.widgets import TextInput
 #from django.core.validators import MinValueValidator, MaxValueValidator
@@ -127,6 +128,36 @@ class Rack_Form(forms.ModelForm):
             'name': forms.TextInput(),
             'description': forms.TextInput()
         }
+
+class RackWLEDSettingsForm(forms.ModelForm):
+    class Meta:
+        model = models.RackWLEDSettings
+        fields = ['enabled', 'address', 'x_segment', 'y_segment', 'x_start', 'y_start', 'x_step', 'y_step', 'brightness']
+        labels = {
+            'address': 'WLED controller IPv4 address',
+            'x_segment': 'Column (X) segment ID',
+            'y_segment': 'Row (Y) segment ID',
+            'x_start': 'LED index for column 1',
+            'y_start': 'LED index for row 1',
+            'x_step': 'LED index step per column',
+            'y_step': 'LED index step per row',
+        }
+
+    def clean_address(self):
+        try:
+            return validate_wled_address(self.cleaned_data['address'])
+        except WLEDConfigurationError as exc:
+            raise forms.ValidationError(str(exc)) from exc
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if cleaned_data.get('x_segment') is not None and cleaned_data.get('x_segment') == cleaned_data.get('y_segment'):
+            self.add_error('y_segment', 'Choose a different segment for each axis.')
+        for field in ('x_step', 'y_step'):
+            if cleaned_data.get(field) == 0:
+                self.add_error(field, 'The LED index step cannot be zero.')
+        return cleaned_data
+
 
 class Style_Form(forms.ModelForm):
     class Meta:

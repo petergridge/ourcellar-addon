@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.23
+
+- Added optional WLED row and column lights for the next bottle on a pick list.
+
 ## 1.1.22
 
 - Add rack columns on the left or right while preserving existing bottles.

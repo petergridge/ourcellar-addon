@@ -123,6 +123,39 @@ Read Only users can only reserve; they cannot directly pick stock.
 When all reserved bottles have been picked or removed from the list, the list
 closes automatically. It remains available in **All** pick lists for history.
 
+### Optional: WLED pick lights
+
+For each rack, a dedicated WLED controller can light one column (X) LED and one
+row (Y) LED for the next bottle on the pick list. A suitable starting point is
+an ESP32 running WLED, with one addressable LED strip on each axis connected to
+separate controller outputs. Configure two non-overlapping WLED segments, one
+for each strip. Follow the LED and controller manufacturer's instructions for
+the power supply, fusing, shared ground and data voltage; do not power a long
+LED strip directly from an ESP32 pin.
+
+1. Connect the controller to the local network and assign it a stable private
+  IPv4 address. Configure two WLED segments covering the X and Y strips. Leave
+  segment grouping at 1 and spacing at 0 so each index addresses one LED.
+2. In HA Cellar, open **Racks**, choose **Configure**, then **WLED settings**.
+3. Enter the controller address and the X and Y segment IDs. For each axis,
+  enter the segment-relative LED index aligned with column 1 or row 1, plus
+  the index step between adjacent columns or rows. Use a negative step if the
+  strip runs in the opposite direction. Set brightness and enable the device.
+4. Choose **Test row 1, column 1** and check both LEDs. Adjust offsets and steps
+  as needed, then save. Recheck the mapping after changing rack dimensions.
+
+Opening a rack's pick view lights its next reserved cell, ordered from the top
+row down and then left to right. Picking a bottle advances the lights; once no
+reserved bottles remain on that rack, the two configured segments are turned
+off. Use the lightbulb-off button to turn them off manually before leaving the
+view or switching racks. Use the refresh button to resume or retry the lights.
+If the controller is offline, a status message is shown and picking still works.
+
+The integration changes the configured segments and the controller's global
+brightness. Use a dedicated controller or ensure other WLED effects will not be
+disrupted. WLED's HTTP API is not password-protected by this integration; keep
+the controller on a trusted local network and do not expose it to the Internet.
+
 ### 8. Open, pour, and enjoy
 
 After pressing **Pick**, physically take the indicated bottle from the rack. HA

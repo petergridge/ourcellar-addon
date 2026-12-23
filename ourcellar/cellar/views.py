@@ -15,7 +15,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.dateparse import parse_date
 from django.views.generic import ListView,View,TemplateView
 from django.views.generic.edit import CreateView, DeleteView, UpdateView
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_http_methods, require_POST
 from django.urls import reverse_lazy, reverse
 # from django.template import loader
 # from django.apps import AppConfig
@@ -38,6 +38,7 @@ from cellar.vision import (
     VisionConfigurationError,
     extract_product_from_image,
 )
+from cellar.wled import WLEDError, sync_pick_lights
 from cellar.inventory_service import (
     InventoryTransitionError,
     reserve_bottle,
@@ -442,6 +443,82 @@ class RackDeleteView(LoginRequiredMixin,UserPassesTestMixin,View):
 
         return HttpResponseRedirect(reverse_lazy('cellar:rack-list'))
 
+@login_required(login_url='/')
+@require_http_methods(['GET', 'POST'])
+def RackWLEDConfigureView(request, pk):
+    role = getattr(request, 'active_cellar_role', None)
+    if not role or not (role.name == 'Full Access' or (role.name == 'Admin' and request.user.is_staff)):
+        return HttpResponseForbidden('Full access is required.')
+    rack = get_object_or_404(
+        models.Rack.objects.filter(
+            Q(cellar__owner=request.user) | Q(cellar__cellaruser_cellar__user=request.user, cellar__cellaruser_cellar__active=True),
+            cellar_id=request.session.get('cellar'),
+            active=True,
+        ).distinct(),
+        pk=pk,
+    )
+    configuration = models.RackWLEDSettings.objects.filter(rack=rack).first()
+    form = forms.RackWLEDSettingsForm(request.POST or None, instance=configuration)
+    if request.method == 'POST' and form.is_valid():
+        settings_record = form.save(commit=False)
+        settings_record.rack = rack
+        settings_record.save()
+        action = request.POST.get('action', 'save')
+        if action in ('test', 'off'):
+            try:
+                if action == 'test':
+                    sync_pick_lights(settings_record, row=1, column=1)
+                else:
+                    sync_pick_lights(settings_record)
+            except WLEDError as exc:
+                messages.error(request, str(exc))
+            else:
+                messages.success(request, 'Test cell illuminated.' if action == 'test' else 'Rack lights turned off.')
+            return redirect('cellar:rack-wled-configure', pk=rack.pk)
+        messages.success(request, 'WLED settings saved.')
+        return redirect('cellar:rack-configure2', pk=rack.pk)
+    return render(request, 'cellar/rack_wled_form.html', {'form': form, 'rack': rack})
+
+
+@login_required(login_url='/')
+@require_POST
+def RackWLEDSyncView(request, pk):
+    role = getattr(request, 'active_cellar_role', None)
+    if not role or not (role.name == 'Full Access' or (role.name == 'Admin' and request.user.is_staff)):
+        return HttpResponseForbidden('Full access is required.')
+    rack = get_object_or_404(
+        models.Rack.objects.filter(
+            Q(cellar__owner=request.user) | Q(cellar__cellaruser_cellar__user=request.user, cellar__cellaruser_cellar__active=True),
+            cellar_id=request.session.get('cellar'),
+            active=True,
+        ).distinct(),
+        pk=pk,
+    )
+    settings_record = get_object_or_404(models.RackWLEDSettings, rack=rack, enabled=True)
+    request_id = request.POST.get('request_id', '')
+    if not request_id.isascii() or not request_id.isdigit() or len(request_id) > 18:
+        return HttpResponseBadRequest('Invalid pick list.')
+    pick_list = get_object_or_404(models.Request, pk=request_id, cellar=rack.cellar)
+    location = None
+    if request.POST.get('clear') != '1':
+        location = models.Location.objects.filter(rack=rack, active=True).filter(
+            Q(inventory__status=models.Inventory.RESERVED, inventory__request=pick_list)
+            | Q(inventory2__status=models.Inventory.RESERVED, inventory2__request=pick_list),
+        ).order_by('-row', 'column', 'pk').first()
+    try:
+        if location:
+            sync_pick_lights(settings_record, row=location.row, column=location.column)
+        else:
+            sync_pick_lights(settings_record)
+    except WLEDError as exc:
+        return JsonResponse({'status': 'ERROR', 'message': str(exc)}, status=502)
+    return JsonResponse({
+        'status': 'OK',
+        'row': location.row if location else None,
+        'column': location.column if location else None,
+    })
+
+
 class RackConfigure(LoginRequiredMixin,UserPassesTestMixin,TemplateView):
     login_url = '/'
     template_name = 'cellar/rack_configure.html'    
@@ -708,6 +785,8 @@ class RackPick(LoginRequiredMixin,UserPassesTestMixin,TemplateView):
         context = {
             'cells': cell_inventory,
             'request_pk': request_pk,
+            'rack_pk': rack_pk,
+            'wled_enabled': models.RackWLEDSettings.objects.filter(rack_id=rack_pk, enabled=True).exists(),
             'rows': rows,
             'columnsrange': range(columns),
         }

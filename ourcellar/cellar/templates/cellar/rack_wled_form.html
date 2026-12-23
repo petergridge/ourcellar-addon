@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% load help_tags django_bootstrap5 %}
+
+{% block title %}WLED settings{% endblock %}
+{% block content %}
+<div class="container">{% navbar request.user 'cellar' %}</div>
+<div class="container app-content">
+  <div class="page-header"><h1>WLED settings: {{ rack.name }}</h1></div>
+  <form method="post" class="form-panel">
+    {% csrf_token %}
+    {% bootstrap_form form layout="horizontal" %}
+    <div class="form-actions">
+      <button class="btn btn-primary btn-sm" type="submit"><i class="bi bi-check-lg me-1" aria-hidden="true"></i>Save</button>
+      <button class="btn btn-outline-primary btn-sm" type="submit" name="action" value="test"><i class="bi bi-lightbulb me-1" aria-hidden="true"></i>Test row 1, column 1</button>
+      <button class="btn btn-outline-secondary btn-sm" type="submit" name="action" value="off"><i class="bi bi-lightbulb-off me-1" aria-hidden="true"></i>Turn lights off</button>
+      <a class="btn btn-outline-secondary btn-sm" href="{% url 'cellar:rack-configure2' rack.pk %}">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock content %}

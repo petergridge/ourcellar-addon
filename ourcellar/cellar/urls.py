@@ -73,6 +73,8 @@ urlpatterns = [
 
     url(r'^rack/configure/$', views.RackConfigure.as_view(), name="rack-configure" ),
     url(r'^rack/configure/(?P<pk>[0-9]+)/$', views.RackConfigure.as_view(), name="rack-configure2" ),
+    url(r'^rack/(?P<pk>[0-9]+)/wled/$', views.RackWLEDConfigureView, name="rack-wled-configure" ),
+    url(r'^rack/(?P<pk>[0-9]+)/wled/sync/$', views.RackWLEDSyncView, name="rack-wled-sync" ),
     url(r'^rack/delete/(?P<pk>[0-9]+)/$', views.RackDeleteView.as_view(), name="rack-delete" ),
 
     url(r'^rack/productview/(?P<product_pk>[0-9]+)/$', views.RackProduct.as_view(), name="rack-productview" ),

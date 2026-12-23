@@ -2,7 +2,7 @@ from django.utils import timezone
 from django.db import models
 from django.contrib.auth.models import User,Group
 from django.core.exceptions import ValidationError
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.urls import reverse_lazy
 
 app_name='cellar'
@@ -52,6 +52,19 @@ class Rack(models.Model):
     def get_absolute_url(self):
         target = reverse_lazy('cellar:rack-update',args=str(self.id))
         return target
+
+
+class RackWLEDSettings(models.Model):
+    rack = models.OneToOneField(Rack, on_delete=models.CASCADE, related_name='wled_settings')
+    enabled = models.BooleanField(default=False)
+    address = models.GenericIPAddressField(protocol='IPv4')
+    x_segment = models.PositiveSmallIntegerField(default=0, validators=[MaxValueValidator(255)])
+    y_segment = models.PositiveSmallIntegerField(default=1, validators=[MaxValueValidator(255)])
+    x_start = models.PositiveSmallIntegerField(default=0)
+    y_start = models.PositiveSmallIntegerField(default=0)
+    x_step = models.SmallIntegerField(default=1)
+    y_step = models.SmallIntegerField(default=1)
+    brightness = models.PositiveSmallIntegerField(default=64, validators=[MinValueValidator(1), MaxValueValidator(255)])
 
 
 class Style(models.Model):
