@@ -102,10 +102,12 @@
             </div>
             <span class="fw-semibold text-body-secondary">New cell capacity</span>
             <div class="btn-group btn-group-sm" role="group" aria-label="New cell capacity">
-                <input type="radio" class="btn-check" name="new_capacity" id="new-capacity-1" value="1" {% if new_capacity == 1 %}checked{% endif %}>
+                <input type="radio" class="btn-check" name="new_capacity" id="new-capacity-1" value="1" {% if new_capacity == '1' %}checked{% endif %}>
                 <label class="btn btn-outline-primary" for="new-capacity-1">1 bottle</label>
-                <input type="radio" class="btn-check" name="new_capacity" id="new-capacity-2" value="2" {% if new_capacity == 2 %}checked{% endif %}>
+                <input type="radio" class="btn-check" name="new_capacity" id="new-capacity-2" value="2" {% if new_capacity == '2' %}checked{% endif %}>
                 <label class="btn btn-outline-primary" for="new-capacity-2">2 bottles</label>
+                <input type="radio" class="btn-check" name="new_capacity" id="new-capacity-disable" value="disable" {% if new_capacity == 'disable' %}checked{% endif %}>
+                <label class="btn btn-outline-danger" for="new-capacity-disable">Disabled</label>
             </div>
             <button type="button" class="btn btn-outline-primary btn-sm" onclick="PostAction('ar', '')"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add row</button>
             <button type="button" class="btn btn-outline-danger btn-sm" onclick="PostAction('dr', '')" {% if not can_remove_row %}disabled{% endif %}><i class="bi bi-dash-lg me-1" aria-hidden="true"></i>Remove row</button>

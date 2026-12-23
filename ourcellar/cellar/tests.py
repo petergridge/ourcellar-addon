@@ -467,6 +467,52 @@ class DefaultCellarBootstrapTests(TestCase):
 		other_cell.refresh_from_db()
 		self.assertEqual(other_cell.capacity, 2)
 
+	def test_rack_capacity_and_disabled_new_cells(self):
+		owner = User.objects.create_user(username="rack-total-capacity-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
+		self.client.force_login(owner)
+		url = f"/cellar/rack/configure/{rack.pk}/"
+		page = self.client.get(url)
+		self.assertContains(page, 'id="new-capacity-disable"')
+		first_cell = Location.objects.get(rack=rack, row=1, column=1)
+		response = self.client.post(url, {
+			"action": "update_cell", "cellid": first_cell.pk,
+			"cell_capacity": "1", "cell_active": "on",
+		})
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(self.client.post(url, {"action": "ar", "new_capacity": "2"}).status_code, 200)
+		response = self.client.post(url, {"action": "ac", "new_capacity": "disable"})
+		self.assertEqual(response.status_code, 200)
+		self.assertContains(response, 'id="new-capacity-disable" value="disable" checked')
+		self.assertEqual(Location.objects.filter(rack=rack, column=2, active=False).count(), 2)
+		response = self.client.post(url, {"action": "ar", "new_capacity": "disable"})
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(Location.objects.filter(rack=rack, row=3, active=False).count(), 2)
+
+		list_page = self.client.get("/cellar/rack/list/")
+		self.assertContains(list_page, "Bottle capacity")
+		row = next(row for row in list_page.context["table"].rows if row.record.pk == rack.pk)
+		self.assertEqual(row.record.bottle_capacity, 3)
+		self.assertEqual(row.get_cell("bottle_capacity"), 3)
+		new_cell = Location.objects.get(rack=rack, row=3, column=1)
+		response = self.client.post(url, {
+			"action": "update_cell", "cellid": new_cell.pk,
+			"cell_capacity": "1", "cell_active": "on", "new_capacity": "disable",
+		})
+		self.assertContains(response, 'id="new-capacity-disable" value="disable" checked')
+		list_page = self.client.get("/cellar/rack/list/")
+		row = next(row for row in list_page.context["table"].rows if row.record.pk == rack.pk)
+		self.assertEqual(row.record.bottle_capacity, 4)
+		Location.objects.filter(rack=rack).update(active=False)
+		empty_rack = Rack.objects.create(cellar=cellar, name="Rack With No Cells")
+		Location.objects.filter(rack=empty_rack).delete()
+		list_page = self.client.get("/cellar/rack/list/")
+		capacities = {row.record.pk: row.record.bottle_capacity for row in list_page.context["table"].rows}
+		self.assertEqual(capacities[rack.pk], 0)
+		self.assertEqual(capacities[empty_rack.pk], 0)
+
 	def test_purchase_price_is_optional_and_still_creates_inventory(self):
 		owner = User.objects.create_user(username="optional-purchase-price-user")
 		create_default_cellar_and_rack(owner)

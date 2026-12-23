@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.21
+
+- Show each rack's bottle capacity on the Racks page.
+- Allow new rack rows and columns to start with disabled cells.
+
 ## 1.1.20
 
 - Fixed saved front and back labels by submitting image files with the product form.

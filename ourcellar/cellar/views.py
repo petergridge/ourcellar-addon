@@ -342,7 +342,9 @@ class RackListView(LoginRequiredMixin,UserPassesTestMixin,django_tables2.SingleT
         return has_access2(app_name, security, self.request.user)
 
     def get_queryset(self):
-        queryset = models.Rack.objects.filter(active=True)
+        queryset = models.Rack.objects.filter(active=True).annotate(
+            bottle_capacity=Sum('location__capacity', filter=Q(location__active=True), default=0),
+        )
         cellar_id = self.request.session.get('cellar')
         if cellar_id is None:
             return queryset.filter(cellar__isnull=True)
@@ -463,10 +465,13 @@ class RackConfigure(LoginRequiredMixin,UserPassesTestMixin,TemplateView):
         click_mode = self.request.POST.get('click_mode', '2')
         if click_mode not in ('1', '2', 'disable'):
             click_mode = '2'
+        new_capacity = self.request.POST.get('new_capacity', '2')
+        if new_capacity not in ('1', '2', 'disable'):
+            new_capacity = '2'
         context = {'cells':cells,'rack_pk':rack_pk,'rows':rows, 'columnsrange':range(columns),'badgereserved':badgereserved,'badgeunracked':badgeunracked,
                'can_remove_row': qs.exclude(row=rows).exists(),
                    'can_remove_column': qs.exclude(column=columns).exists(),
-                   'new_capacity': 1 if self.request.POST.get('new_capacity') == '1' else 2,
+                   'new_capacity': new_capacity,
                    'click_mode': click_mode}
         return context
 
@@ -485,10 +490,11 @@ class RackConfigure(LoginRequiredMixin,UserPassesTestMixin,TemplateView):
         rack = get_object_or_404(models.Rack, pk=rack_pk)       
 
         if action in ('ar', 'ac'):
-            capacity = request.POST.get('new_capacity', '2')
-            if capacity not in ('1', '2'):
+            new_capacity = request.POST.get('new_capacity', '2')
+            if new_capacity not in ('1', '2', 'disable'):
                 return HttpResponseBadRequest('Invalid cell capacity')
-            capacity = int(capacity)
+            capacity = int(new_capacity) if new_capacity != 'disable' else 2
+            cell_active = new_capacity != 'disable'
 
         if action in ('update_cell', 'unrack_cell'):
             capacity = request.POST.get('cell_capacity')
@@ -535,12 +541,12 @@ class RackConfigure(LoginRequiredMixin,UserPassesTestMixin,TemplateView):
         
         if action == 'ar':
             for x in range (1,columns+1):
-                l = models.Location(active=True,row=rows+1,column=x,rack=rack,capacity=capacity)
+                l = models.Location(active=cell_active,row=rows+1,column=x,rack=rack,capacity=capacity)
                 l.save()
         
         if action == 'ac':
             for x in range (1,rows+1):
-                l = models.Location(active=True,row=x,column=columns+1,rack=rack,capacity=capacity)
+                l = models.Location(active=cell_active,row=x,column=columns+1,rack=rack,capacity=capacity)
                 l.save()
 
         if action == 'dr' and qs.exclude(row=rows).exists():

@@ -34,6 +34,7 @@ class CellarUserTable(tables.Table):
 
 class RackTable(tables.Table):
     name = tables.Column(linkify=True)
+    bottle_capacity = tables.Column(verbose_name='Bottle capacity')
     configure = tables.TemplateColumn(template_name="cellar/buttontooltip.html",
                                 verbose_name='',
                                 extra_context={"p_class": "btn btn-outline-primary btn-sm",
@@ -50,7 +51,7 @@ class RackTable(tables.Table):
 
     class Meta:
         model = models.Rack
-        fields = ('name', 'description' )
+        fields = ('name', 'description', 'bottle_capacity')
         attrs = {"class":"table table-striped"}
 
 
