@@ -2225,6 +2225,7 @@ def AJAXCellInfo(request, pk):
         country = product.csr.country if product.csr else ''
         state = product.csr.state if product.csr else ''
         region = product.csr.region if product.csr else ''
+        label_images = list(product.label_images.select_related().order_by('side').values('pk', 'side'))
         items.append({
             'slot': slot,
             'name': product.name,
@@ -2238,6 +2239,10 @@ def AJAXCellInfo(request, pk):
             'reserved': inventory.get_status_display(),
             'instock': inventory_queryset.filter(status=models.Inventory.INSTOCK).count(),
             'product_pk': product.pk,
+            'label_images': [
+                {'pk': image['pk'], 'side': image['side']}
+                for image in label_images
+            ],
         })
 
     return JsonResponse({**items[0], 'items': items})

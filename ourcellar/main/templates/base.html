@@ -550,6 +550,56 @@
       cursor: not-allowed;
       opacity: 0.65;
     }
+    .label-thumbnail-strip {
+      display: flex;
+      gap: 0.5rem;
+      margin-top: 0.5rem;
+      overflow-x: auto;
+    }
+
+    .label-thumbnail-button {
+      flex: 0 0 72px;
+      width: 72px;
+      height: 72px;
+      padding: 2px;
+      border: 1px solid var(--ha-border);
+      border-radius: 6px;
+      background: var(--ha-surface);
+      overflow: hidden;
+    }
+
+    .label-thumbnail-button img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    #labelViewerModal .modal-dialog {
+      max-width: min(960px, calc(100vw - 1rem));
+    }
+
+    #labelViewerModal .modal-body {
+      min-height: 320px;
+      background: #111;
+    }
+
+    #labelViewerImage {
+      width: 100%;
+      max-height: 72vh;
+      object-fit: contain;
+    }
+
+    @media (max-width: 576px) {
+      .label-thumbnail-button {
+        flex-basis: 64px;
+        width: 64px;
+        height: 64px;
+      }
+      #labelViewerModal .modal-dialog {
+        margin: 0.25rem;
+        max-width: calc(100vw - 0.5rem);
+      }
+    }
   </style>
 
 
@@ -655,6 +705,28 @@
 
   </script>
 
+
+  <div class="modal fade" id="labelViewerModal" tabindex="-1" aria-labelledby="labelViewerTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-fullscreen-sm-down">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="modal-title h6" id="labelViewerTitle">Bottle label</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body d-flex align-items-center justify-content-center p-2">
+          <img id="labelViewerImage" src="" alt="Expanded bottle label">
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    function openLabelViewer(imageUrl, title) {
+      const modalElement = document.getElementById('labelViewerModal');
+      document.getElementById('labelViewerImage').src = imageUrl;
+      document.getElementById('labelViewerTitle').textContent = title || 'Bottle label';
+      bootstrap.Modal.getOrCreateInstance(modalElement).show();
+    }
+  </script>
 
   {% block script %}
   {% endblock %}

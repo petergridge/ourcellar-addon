@@ -935,6 +935,10 @@ class DefaultCellarBootstrapTests(TestCase):
 		back_response = self.client.get(f"/cellar/product/label-image/{back.pk}/")
 		self.assertEqual(front_response.status_code, 200)
 		self.assertEqual(back_response.status_code, 200)
+		product_response = self.client.get(f"/cellar/product/{product.pk}/")
+		self.assertContains(product_response, 'class="label-thumbnail-button"')
+		self.assertContains(product_response, f'/cellar/product/label-image/{front.pk}/')
+		self.assertContains(product_response, f'/cellar/product/label-image/{back.pk}/')
 
 		other_owner = User.objects.create_user(username="other-label-image-owner")
 		other_cellar = Cellar.objects.create(name="Other Label Cellar", owner=other_owner)
@@ -2197,6 +2201,31 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.client.get(f"/help/role/{admin_role.pk}/")
 		response = self.client.get("/cellar/r")
 		self.assertContains(response, 'href="/admin/">Admin</a>')
+
+	def test_inventory_popup_returns_saved_label_image_ids(self):
+		owner = User.objects.create_user(username="inventory-label-popup-owner")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
+		style = Style.objects.create(name="Popup Label Style", cellar=cellar)
+		product = Product.objects.create(cellar=cellar, name="Popup Label Wine", style=style)
+		inventory = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.INSTOCK)
+		location = Location.objects.get(rack=rack, row=1, column=1)
+		location.inventory = inventory
+		location.save(update_fields=["inventory"])
+		front = ProductLabelImage.objects.create(product=product, side=ProductLabelImage.FRONT)
+		back = ProductLabelImage.objects.create(product=product, side=ProductLabelImage.BACK)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		response = self.client.post(
+			f"/cellar/info/{location.pk}/",
+			data='{"payload": {}}',
+			content_type="application/json",
+			HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+		)
+		self.assertEqual(response.status_code, 200)
+		label_ids = {(image['pk'], image['side']) for image in response.json()['label_images']}
+		self.assertEqual(label_ids, {(front.pk, 'front'), (back.pk, 'back')})
 
 	def test_inventory_cell_ajax_returns_product_details(self):
 		owner = User.objects.create_user(username="inventory-details-user")

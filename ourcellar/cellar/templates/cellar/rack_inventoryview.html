@@ -201,6 +201,26 @@
             const summary = document.createElement("div");
             summary.textContent = [item.style, item.reserved].filter(Boolean).join(" | ");
             details.append(summary);
+
+            if (item.label_images && item.label_images.length) {
+                const strip = document.createElement("div");
+                strip.className = "label-thumbnail-strip";
+                for (const labelImage of item.label_images) {
+                    const imageUrl = `cellar/product/label-image/${labelImage.pk}/`;
+                    const button = document.createElement("button");
+                    button.type = "button";
+                    button.className = "label-thumbnail-button";
+                    button.setAttribute("aria-label", `View ${labelImage.side} label for ${item.name}`);
+                    const thumbnail = document.createElement("img");
+                    thumbnail.src = imageUrl;
+                    thumbnail.alt = `${labelImage.side} label for ${item.name}`;
+                    button.append(thumbnail);
+                    button.addEventListener("click", () => openLabelViewer(imageUrl, `${item.name} ${labelImage.side} label`));
+                    strip.append(button);
+                }
+                details.append(strip);
+            }
+
             row.append(details);
             if (canPick && item.reserved === "In Stock") {
                 const actions = document.createElement("div");

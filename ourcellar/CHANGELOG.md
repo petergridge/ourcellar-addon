@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.18
+
+- Added compact saved-label thumbnails to inventory popups and product pages.
+- Added an iPad and phone-friendly fullscreen label viewer.
+
 ## 1.1.17
 
 - Added front and back bottle label scanning in one AI request.
