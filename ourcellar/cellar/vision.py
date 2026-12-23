@@ -23,16 +23,24 @@ class VisionAPIError(Exception):
 
 
 def _extract_message_content(response_data):
+    content = None
     try:
         content = response_data["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError) as exc:
-        raise VisionAPIError("The vision provider returned an invalid response.") from exc
+    except (KeyError, IndexError, TypeError):
+        try:
+            content = response_data["candidates"][0]["content"]["parts"]
+        except (KeyError, IndexError, TypeError):
+            try:
+                content = response_data["content"]
+            except (KeyError, TypeError):
+                raise VisionAPIError("The vision provider returned an invalid response.")
 
     if isinstance(content, list):
         content = "".join(
-            part.get("text", "")
-            for part in content
+            part.get("text", part.get("text", ""))
             if isinstance(part, dict)
+            else str(part)
+            for part in content
         )
     if not isinstance(content, str) or not content.strip():
         raise VisionAPIError("The vision provider returned no label data.")
@@ -91,24 +99,58 @@ def extract_product_from_image(image_bytes, content_type):
         "response_format": {"type": "json_object"},
         "temperature": 0,
     }
-    provider_request = request.Request(
-        api_url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+
+    def send_payload(provider_payload):
+        provider_request = request.Request(
+            api_url,
+            data=json.dumps(provider_payload).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        try:
+            with request.urlopen(
+                provider_request,
+                timeout=getattr(settings, "VISION_TIMEOUT_SECONDS", 45),
+            ) as response:
+                return response.read(2_000_001)
+        except error.HTTPError as exc:
+            body = exc.read(2_000_001)
+            detail = ""
+            try:
+                detail_data = json.loads(body)
+                detail = detail_data.get("error", {}).get("message", "")
+            except (json.JSONDecodeError, TypeError, AttributeError):
+                detail = body.decode("utf-8", errors="replace")[:500]
+            if exc.code in (400, 401, 403):
+                prefix = {
+                    400: "The vision provider rejected the request payload",
+                    401: "The vision provider rejected the API key",
+                    403: "The vision provider denied label access",
+                }[exc.code]
+                raise VisionAPIError(f"{prefix}.{(' ' + detail) if detail else ''}") from exc
+            if exc.code == 429:
+                raise VisionAPIError("The vision provider is rate limiting requests. Try again shortly.") from exc
+            raise VisionAPIError(f"The vision provider returned HTTP {exc.code}.{(' ' + detail) if detail else ''}") from exc
+        except (error.URLError, TimeoutError, OSError) as exc:
+            raise VisionAPIError("The vision provider could not be reached.") from exc
 
     try:
-        with request.urlopen(
-            provider_request,
-            timeout=getattr(settings, "VISION_TIMEOUT_SECONDS", 45),
-        ) as response:
-            response_body = response.read(2_000_001)
-    except error.HTTPError as exc:
-        raise VisionAPIError("The vision provider rejected the label request.") from exc
+        try:
+            response_body = send_payload(payload)
+        except VisionAPIError as exc:
+            if "rejected the request payload" not in str(exc):
+                raise
+            compatible_payload = dict(payload)
+            compatible_payload.pop("response_format", None)
+            compatible_payload.pop("temperature", None)
+            try:
+                response_body = send_payload(compatible_payload)
+            except VisionAPIError:
+                raise exc
     except (error.URLError, TimeoutError, OSError) as exc:
         raise VisionAPIError("The vision provider could not be reached.") from exc
 

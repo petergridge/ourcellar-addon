@@ -19,7 +19,7 @@ from django.test.utils import CaptureQueriesContext
 from django.contrib.auth.models import Group, User
 
 from cellar.bootstrap import create_default_cellar_and_rack, ensure_cellar_roles
-from cellar.vision import VisionConfigurationError, extract_product_from_image
+from cellar.vision import VisionAPIError, VisionConfigurationError, extract_product_from_image
 from cellar_project.ingress import IngressPrefixMiddleware
 from cellar.models import Cellar, CellarUser, CountryStateRegion, Inventory, InventoryLocation, Location, Product, Purchase, Rack, Request, RequestInventory, Style
 from help.models import Function, Menu, MenuItem, Role, RoleFunction, UserRole
@@ -56,6 +56,78 @@ class VisionClientTests(SimpleTestCase):
 		)
 		self.assertEqual(provider_request.get_header("Authorization"), "Bearer test-key")
 		open_url.assert_called_once_with(provider_request, timeout=15)
+
+	@override_settings(VISION_API_KEY="test-key", VISION_API_URL="https://vision.example/v1/chat/completions", VISION_MODEL="test-model")
+	def test_reports_provider_http_errors_with_safe_detail(self):
+		from urllib import error
+		for status, expected in (
+			(400, "The vision provider rejected the request payload"),
+			(401, "The vision provider rejected the API key"),
+			(403, "The vision provider denied label access"),
+			(429, "The vision provider is rate limiting requests"),
+		):
+			with self.subTest(status=status):
+				provider_error = error.HTTPError(
+					"https://vision.example/v1/chat/completions",
+					status,
+					"Provider rejected",
+					{},
+					MagicMock(read=MagicMock(return_value=json.dumps({"error": {"message": "Model not available"}}).encode("utf-8"))),
+				)
+				with patch("cellar.vision.request.urlopen", side_effect=provider_error):
+					with self.assertRaisesRegex(VisionAPIError, expected):
+						extract_product_from_image(b"jpeg-data", "image/jpeg")
+
+	@override_settings(VISION_API_KEY="test-key", VISION_API_URL="https://vision.example/v1/chat/completions", VISION_MODEL="test-model")
+	def test_retries_payload_without_unsupported_options(self):
+		from urllib import error
+		rejected = error.HTTPError(
+			"https://vision.example/v1/chat/completions",
+			400,
+			"Unsupported options",
+			{},
+			MagicMock(read=MagicMock(return_value=json.dumps({"error": {"message": "response_format not supported"}}).encode("utf-8"))),
+		)
+		provider_response = MagicMock()
+		provider_response.__enter__.return_value.read.return_value = json.dumps({
+			"choices": [{"message": {"content": '{"name":"Compatible Wine","year":2021}'}}],
+		}).encode("utf-8")
+		with patch("cellar.vision.request.urlopen", side_effect=[rejected, provider_response]) as open_url:
+			result = extract_product_from_image(b"jpeg-data", "image/jpeg")
+		self.assertEqual(result["name"], "Compatible Wine")
+		first_payload = json.loads(open_url.call_args_list[0].args[0].data)
+		second_payload = json.loads(open_url.call_args_list[1].args[0].data)
+		self.assertIn("response_format", first_payload)
+		self.assertNotIn("response_format", second_payload)
+		self.assertNotIn("temperature", second_payload)
+
+	@override_settings(VISION_API_KEY="test-key", VISION_API_URL="https://vision.example/v1/chat/completions", VISION_MODEL="test-model")
+	def test_parses_gemini_style_response(self):
+		provider_response = MagicMock()
+		provider_response.__enter__.return_value.read.return_value = json.dumps({
+			"candidates": [{"content": {"parts": [{"text": '{"name":"Gemini Wine","year":2022}'}]}}],
+		}).encode("utf-8")
+		with patch("cellar.vision.request.urlopen", return_value=provider_response):
+			result = extract_product_from_image(b"jpeg-data", "image/jpeg")
+		self.assertEqual(result["name"], "Gemini Wine")
+
+	@override_settings(VISION_API_KEY="test-key", VISION_API_URL="https://vision.example/v1/chat/completions", VISION_MODEL="test-model")
+	def test_parses_anthropic_style_response(self):
+		provider_response = MagicMock()
+		provider_response.__enter__.return_value.read.return_value = json.dumps({
+			"content": [{"type": "text", "text": '{"name":"Anthropic Wine","year":2023}'}],
+		}).encode("utf-8")
+		with patch("cellar.vision.request.urlopen", return_value=provider_response):
+			result = extract_product_from_image(b"jpeg-data", "image/jpeg")
+		self.assertEqual(result["name"], "Anthropic Wine")
+
+	@override_settings(VISION_API_KEY="test-key", VISION_API_URL="https://vision.example/v1/chat/completions", VISION_MODEL="test-model")
+	def test_reports_provider_unreadable_response(self):
+		provider_response = MagicMock()
+		provider_response.__enter__.return_value.read.return_value = b"not-json"
+		with patch("cellar.vision.request.urlopen", return_value=provider_response):
+			with self.assertRaisesRegex(VisionAPIError, "invalid JSON"):
+				extract_product_from_image(b"jpeg-data", "image/jpeg")
 
 
 class IngressSortLinkTests(SimpleTestCase):

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.15
+
+- Improved OpenAI label scanning compatibility and provider error reporting.
+
 ## 1.1.14
 
 - Added trusted Home Assistant ingress login for non-admin users.
