@@ -106,6 +106,25 @@ class Product(models.Model):
     def __str__(self):
         return self.name + '-' + str(self.year)
 
+
+class ProductLabelImage(models.Model):
+    FRONT = 'front'
+    BACK = 'back'
+    SIDE_CHOICES = ((FRONT, 'Front'), (BACK, 'Back'))
+
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='label_images')
+    side = models.CharField(max_length=5, choices=SIDE_CHOICES)
+    image = models.ImageField(upload_to='cellar/labels/%Y/%m/')
+    uploaded_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
+    uploaded_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['product', 'side'], name='product_unique_label_side'),
+        ]
+        ordering = ['side', '-uploaded_at']
+
+
 class Purchase(models.Model):
     def valid_volume(original_value, value,pk):
         unracked = 0

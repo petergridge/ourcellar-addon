@@ -21,7 +21,7 @@ from django.contrib.auth.models import Group, User
 from cellar.bootstrap import create_default_cellar_and_rack, ensure_cellar_roles
 from cellar.vision import VisionAPIError, VisionConfigurationError, extract_product_from_image
 from cellar_project.ingress import IngressPrefixMiddleware
-from cellar.models import Cellar, CellarUser, CountryStateRegion, Inventory, InventoryLocation, Location, Product, Purchase, Rack, Request, RequestInventory, Style
+from cellar.models import Cellar, CellarUser, CountryStateRegion, Inventory, InventoryLocation, Location, Product, ProductLabelImage, Purchase, Rack, Request, RequestInventory, Style
 from help.models import Function, Menu, MenuItem, Role, RoleFunction, UserRole
 
 # Create your tests here.
@@ -56,6 +56,23 @@ class VisionClientTests(SimpleTestCase):
 		)
 		self.assertEqual(provider_request.get_header("Authorization"), "Bearer test-key")
 		open_url.assert_called_once_with(provider_request, timeout=15)
+
+	@override_settings(VISION_API_KEY="test-key", VISION_API_URL="https://api.openai.com/v1/chat/completions", VISION_MODEL="test-model")
+	def test_sends_front_and_back_images_together(self):
+		provider_response = MagicMock()
+		provider_response.__enter__.return_value.read.return_value = json.dumps({
+			"choices": [{"message": {"content": '{"name":"Dual Label Wine","year":2024}'}}],
+		}).encode("utf-8")
+		with patch("cellar.vision.request.urlopen", return_value=provider_response) as open_url:
+			result = extract_product_from_image(
+				b"front", "image/jpeg", back_image_bytes=b"back", back_content_type="image/png",
+			)
+		payload = json.loads(open_url.call_args.args[0].data)
+		images = [block for block in payload["messages"][0]["content"] if block["type"] == "image_url"]
+		self.assertEqual(result["name"], "Dual Label Wine")
+		self.assertEqual(len(images), 2)
+		self.assertIn("base64,", images[0]["image_url"]["url"])
+		self.assertIn("base64,", images[1]["image_url"]["url"])
 
 	@override_settings(VISION_API_KEY="test-key", VISION_API_URL="https://api.openai.com/v1", VISION_MODEL="test-model")
 	def test_normalizes_openai_base_url(self):
@@ -866,6 +883,71 @@ class DefaultCellarBootstrapTests(TestCase):
 				location.inventory2 = bottle
 				location.save(update_fields=["inventory2"])
 
+	def test_product_create_saves_front_and_back_label_images(self):
+		owner = User.objects.create_user(username="saved-label-create-owner")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		style = Style.objects.create(name="Saved Create Label Style", cellar=cellar)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		response = self.client.post(
+			"/cellar/product/add/",
+			{
+				"cellar": cellar.pk,
+				"name": "Saved Front Back Wine",
+				"year": "2024",
+				"vinyard": "",
+				"csr": "",
+				"style": style.pk,
+				"current_value": "25.00",
+				"producer_url": "",
+				"save_label_images": "on",
+				"front_label_image": SimpleUploadedFile("front.jpg", b"front-file", content_type="image/jpeg"),
+				"back_label_image": SimpleUploadedFile("back.png", b"back-file", content_type="image/png"),
+			},
+		)
+		self.assertEqual(response.status_code, 302)
+		product = Product.objects.get(name="Saved Front Back Wine", cellar=cellar)
+		front = ProductLabelImage.objects.get(product=product, side=ProductLabelImage.FRONT)
+		back = ProductLabelImage.objects.get(product=product, side=ProductLabelImage.BACK)
+		with front.image.open("rb") as front_file:
+			self.assertEqual(front_file.read(), b"front-file")
+		with back.image.open("rb") as back_file:
+			self.assertEqual(back_file.read(), b"back-file")
+
+	def test_saved_front_and_back_label_images_are_cellar_scoped(self):
+		owner = User.objects.create_user(username="label-image-owner")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		style = Style.objects.create(name="Saved Label Style", cellar=cellar)
+		product = Product.objects.create(cellar=cellar, name="Saved Label Wine", style=style)
+		front = ProductLabelImage.objects.create(
+			product=product, side=ProductLabelImage.FRONT, uploaded_by=owner,
+		)
+		front.image.save("front.jpg", SimpleUploadedFile("front.jpg", b"front-image", content_type="image/jpeg"), save=True)
+		back = ProductLabelImage.objects.create(
+			product=product, side=ProductLabelImage.BACK, uploaded_by=owner,
+		)
+		back.image.save("back.png", SimpleUploadedFile("back.png", b"back-image", content_type="image/png"), save=True)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		front_response = self.client.get(f"/cellar/product/label-image/{front.pk}/")
+		back_response = self.client.get(f"/cellar/product/label-image/{back.pk}/")
+		self.assertEqual(front_response.status_code, 200)
+		self.assertEqual(back_response.status_code, 200)
+
+		other_owner = User.objects.create_user(username="other-label-image-owner")
+		other_cellar = Cellar.objects.create(name="Other Label Cellar", owner=other_owner)
+		other_product = Product.objects.create(cellar=other_cellar, name="Other Label Wine", style=style)
+		other_image = ProductLabelImage.objects.create(
+			product=other_product, side=ProductLabelImage.FRONT, uploaded_by=other_owner,
+		)
+		other_image.image.save("other.jpg", SimpleUploadedFile("other.jpg", b"other", content_type="image/jpeg"), save=True)
+		self.assertEqual(
+			self.client.get(f"/cellar/product/label-image/{other_image.pk}/").status_code,
+			403,
+		)
+
 	def test_promoting_user_to_staff_adds_admin_without_changing_active_role(self):
 		user = User.objects.create_user(username="promoted-admin-user")
 		create_default_cellar_and_rack(user)
@@ -1433,7 +1515,8 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.client.get("/cellar/r")
 		response = self.client.get("/cellar/product/add/")
 		self.assertEqual(response.status_code, 200)
-		self.assertContains(response, 'id="label-image"')
+		self.assertContains(response, 'id="front-label-image"')
+		self.assertContains(response, 'id="back-label-image"')
 		self.assertContains(response, 'capture="environment"')
 		self.assertContains(response, "/cellar/product/analyze-label/")
 		self.assertContains(response, "Review every extracted value before saving")

@@ -28,20 +28,37 @@
     <div class="page-header">
         <h1>{% if form.instance.pk %}Edit product{% else %}Add product{% endif %}</h1>
     </div>
-    {% if not form.instance.pk and vision_enabled %}
+    {% if vision_enabled %}
     <section class="form-panel mb-3" aria-labelledby="label-scan-title">
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
             <div>
                 <h2 id="label-scan-title" class="h5 mb-1">Scan bottle label</h2>
                 <p class="text-body-secondary mb-0">Use the iPad camera or choose a photo. Review every extracted value before saving.</p>
             </div>
-            <label class="btn btn-outline-primary btn-sm mb-0" for="label-image">
-                <i class="bi bi-camera me-1" aria-hidden="true"></i>Capture label
-            </label>
-            <input class="visually-hidden" id="label-image" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">
+            <div class="d-flex flex-wrap gap-2">
+                <label class="btn btn-outline-primary btn-sm mb-0" for="front-label-image">
+                    <i class="bi bi-camera me-1" aria-hidden="true"></i>Front label
+                </label>
+                <input class="visually-hidden" id="front-label-image" name="front_label_image" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">
+                <label class="btn btn-outline-primary btn-sm mb-0" for="back-label-image">
+                    <i class="bi bi-camera me-1" aria-hidden="true"></i>Back label
+                </label>
+                <input class="visually-hidden" id="back-label-image" name="back_label_image" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">
+            </div>
         </div>
-        <div id="label-preview-wrap" class="d-none mb-3">
-            <img id="label-preview" class="img-fluid rounded border" alt="Selected bottle label preview">
+        <div class="row g-3 mb-3" id="label-preview-wrap">
+            <div class="col-md-6 d-none" id="front-preview-wrap">
+                <div class="small text-body-secondary mb-1">Front label</div>
+                <img id="front-label-preview" class="img-fluid rounded border" alt="Selected front bottle label preview">
+            </div>
+            <div class="col-md-6 d-none" id="back-preview-wrap">
+                <div class="small text-body-secondary mb-1">Back label</div>
+                <img id="back-label-preview" class="img-fluid rounded border" alt="Selected back bottle label preview">
+            </div>
+        </div>
+        <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="save-label-images" name="save_label_images">
+            <label class="form-check-label" for="save-label-images">Save label images with this product</label>
         </div>
         <div class="page-actions">
             <button class="btn btn-primary btn-sm" id="analyze-label" type="button" disabled>
@@ -56,7 +73,22 @@
         </details>
     </section>
     {% endif %}
-    <form method="POST" class="form-panel" id="product-form">
+    {% if form.instance.pk and label_images %}
+    <section class="form-panel mb-3" aria-label="Saved bottle labels">
+        <h2 class="h5 mb-3">Saved bottle labels</h2>
+        <div class="row g-3">
+            {% for side, label_image in label_images.items %}
+            <div class="col-md-6">
+                <div class="small text-body-secondary mb-1">{{ side|title }} label</div>
+                <a href="{% url 'cellar:product-label-image' label_image.pk %}" target="_blank" rel="noopener">
+                    <img src="{% url 'cellar:product-label-image' label_image.pk %}" class="img-fluid rounded border" alt="Saved {{ side }} bottle label">
+                </a>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
+    <form method="POST" class="form-panel" id="product-form" enctype="multipart/form-data">
         {% csrf_token %}
         {% bootstrap_form form layout="horizontal" %}
         <div class="form-actions">
@@ -92,40 +124,49 @@
     return new File([blob], 'label.jpg', { type: 'image/jpeg' });
   }
 
-  const labelInput = document.getElementById('label-image');
-  if (labelInput) {
+  const frontInput = document.getElementById('front-label-image');
+  const backInput = document.getElementById('back-label-image');
+  if (frontInput && backInput) {
     const analyzeButton = document.getElementById('analyze-label');
-    const preview = document.getElementById('label-preview');
-    const previewWrap = document.getElementById('label-preview-wrap');
+    const frontPreview = document.getElementById('front-label-preview');
+    const backPreview = document.getElementById('back-label-preview');
+    const frontPreviewWrap = document.getElementById('front-preview-wrap');
+    const backPreviewWrap = document.getElementById('back-preview-wrap');
     const scanStatus = document.getElementById('label-scan-status');
     const suggestions = document.getElementById('label-suggestions');
     const labelText = document.getElementById('label-text');
     const labelTextContent = document.getElementById('label-text-content');
-    let previewUrl = null;
+    const previewUrls = new WeakMap();
 
-    labelInput.addEventListener('change', function () {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      const image = labelInput.files[0];
-      analyzeButton.disabled = !image;
+    function updatePreview(input, preview, previewWrap) {
+      if (previewUrls.has(preview)) URL.revokeObjectURL(previewUrls.get(preview));
+      const image = input.files[0];
       previewWrap.classList.toggle('d-none', !image);
-      suggestions.classList.add('d-none');
-      labelText.classList.add('d-none');
       if (image) {
-        previewUrl = URL.createObjectURL(image);
+        const previewUrl = URL.createObjectURL(image);
+        previewUrls.set(preview, previewUrl);
         preview.src = previewUrl;
       }
-    });
+      analyzeButton.disabled = !frontInput.files[0];
+      suggestions.classList.add('d-none');
+      labelText.classList.add('d-none');
+    }
+
+    frontInput.addEventListener('change', () => updatePreview(frontInput, frontPreview, frontPreviewWrap));
+    backInput.addEventListener('change', () => updatePreview(backInput, backPreview, backPreviewWrap));
 
     analyzeButton.addEventListener('click', async function () {
-      const image = labelInput.files[0];
-      if (!image) return;
+      const frontImage = frontInput.files[0];
+      if (!frontImage) return;
       analyzeButton.disabled = true;
       scanStatus.textContent = 'Reading label...';
       suggestions.classList.add('d-none');
 
       const data = new FormData();
       try {
-        data.append('label_image', await prepareLabelImage(image));
+        data.append('front_label_image', await prepareLabelImage(frontImage));
+        const backImage = backInput.files[0];
+        if (backImage) data.append('back_label_image', await prepareLabelImage(backImage));
         const response = await fetch('{% url "cellar:product-label-analyze" %}', {
           method: 'POST',
           credentials: 'same-origin',

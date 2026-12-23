@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.17
+
+- Added front and back bottle label scanning in one AI request.
+- Added an option to save label images and view them on product edit pages.
+
 ## 1.1.16
 
 - Added bounded retries for temporary OpenAI vision rate limits.

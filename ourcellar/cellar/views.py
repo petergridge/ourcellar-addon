@@ -8,7 +8,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin,UserPassesTestMixin
 from django.contrib.auth.models import User, Group
 from django.db import transaction
 from django.db.models import Count, Q, Max, F, Sum, Prefetch, Exists, OuterRef
-from django.http import Http404, HttpResponse,HttpResponseRedirect,HttpResponseBadRequest, HttpResponseForbidden, JsonResponse
+from django.http import Http404, HttpResponse,HttpResponseRedirect,HttpResponseBadRequest, HttpResponseForbidden, FileResponse, JsonResponse
 from django.shortcuts import render, get_object_or_404, redirect
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -902,30 +902,50 @@ def ProductLabelAnalyzeView(request):
     if not has_access2(app_name, 'product-add', request.user):
         return JsonResponse({'status': 'ERROR', 'message': 'Access denied.'}, status=403)
 
-    label_image = request.FILES.get('label_image')
-    if label_image is None:
-        return JsonResponse({'status': 'ERROR', 'message': 'Choose a label image.'}, status=400)
-    if label_image.content_type not in SUPPORTED_IMAGE_TYPES:
-        return JsonResponse(
-            {'status': 'ERROR', 'message': 'Use a JPEG, PNG, or WebP image.'},
-            status=415,
-        )
-    if label_image.size > MAX_IMAGE_BYTES:
-        return JsonResponse(
-            {'status': 'ERROR', 'message': 'The image is too large. Use an image under 8 MB.'},
-            status=413,
-        )
+    front_image = request.FILES.get('front_label_image') or request.FILES.get('label_image')
+    back_image = request.FILES.get('back_label_image')
+    if front_image is None:
+        return JsonResponse({'status': 'ERROR', 'message': 'Choose at least a front label image.'}, status=400)
 
-    image_bytes = label_image.read(MAX_IMAGE_BYTES + 1)
-    if len(image_bytes) > MAX_IMAGE_BYTES:
-        return JsonResponse(
-            {'status': 'ERROR', 'message': 'The image is too large. Use an image under 8 MB.'},
-            status=413,
-        )
+    def read_image(image, label):
+        if image.content_type not in SUPPORTED_IMAGE_TYPES:
+            return None, JsonResponse(
+                {'status': 'ERROR', 'message': f'Use a JPEG, PNG, or WebP image for the {label} label.'},
+                status=415,
+            )
+        if image.size > MAX_IMAGE_BYTES:
+            return None, JsonResponse(
+                {'status': 'ERROR', 'message': f'The {label} label is too large. Use an image under 8 MB.'},
+                status=413,
+            )
+        image_bytes = image.read(MAX_IMAGE_BYTES + 1)
+        if len(image_bytes) > MAX_IMAGE_BYTES:
+            return None, JsonResponse(
+                {'status': 'ERROR', 'message': f'The {label} label is too large. Use an image under 8 MB.'},
+                status=413,
+            )
+        return (image_bytes, image.content_type), None
+
+    front_data, error_response = read_image(front_image, 'front')
+    if error_response:
+        return error_response
+    back_data = None
+    if back_image:
+        back_data, error_response = read_image(back_image, 'back')
+        if error_response:
+            return error_response
 
     cellar = get_object_or_404(models.Cellar, pk=request.session.get('cellar'))
     try:
-        extracted = extract_product_from_image(image_bytes, label_image.content_type)
+        if back_data:
+            extracted = extract_product_from_image(
+                front_data[0],
+                front_data[1],
+                back_image_bytes=back_data[0],
+                back_content_type=back_data[1],
+            )
+        else:
+            extracted = extract_product_from_image(front_data[0], front_data[1])
     except VisionConfigurationError as exc:
         return JsonResponse({'status': 'ERROR', 'message': str(exc)}, status=503)
     except VisionAPIError as exc:
@@ -982,9 +1002,35 @@ class ProductCreateView(LoginRequiredMixin,UserPassesTestMixin,CreateView):
     
     def form_valid(self, form):
         self.object = form.save()
-        # form is valid now add purchases
+        save_images = self.request.POST.get('save_label_images') == 'on'
+        if save_images:
+            from django.core.files.base import ContentFile
+            for side in ('front', 'back'):
+                uploaded = self.request.FILES.get(f'{side}_label_image')
+                if uploaded:
+                    image_record, _ = models.ProductLabelImage.objects.update_or_create(
+                        product=self.object,
+                        side=side,
+                        defaults={'uploaded_by': self.request.user},
+                    )
+                    image_record.image.save(uploaded.name, ContentFile(uploaded.read(MAX_IMAGE_BYTES + 1)), save=True)
         target = reverse('cellar:purchase-add', args=[self.object.pk])
-        return HttpResponseRedirect(target)     
+        return HttpResponseRedirect(target)
+
+@login_required(login_url='/')
+def ProductLabelImageView(request, pk):
+    image_record = get_object_or_404(models.ProductLabelImage.objects.select_related('product', 'product__cellar'), pk=pk)
+    cellar = get_object_or_404(models.Cellar, pk=request.session.get('cellar'))
+    if image_record.product.cellar_id != cellar.pk:
+        return HttpResponseForbidden('This label image belongs to another cellar.')
+    if not models.CellarUser.objects.filter(cellar=cellar, user=request.user, active=True).exists() and not request.user.is_staff:
+        return HttpResponseForbidden('Access denied.')
+    try:
+        image_record.image.open('rb')
+    except (FileNotFoundError, OSError):
+        raise Http404('Label image not found')
+    return FileResponse(image_record.image.file, filename=image_record.image.name)
+
 
 class ProductUpdateView(LoginRequiredMixin,UserPassesTestMixin,UpdateView):
     login_url = '/'
@@ -1002,6 +1048,34 @@ class ProductUpdateView(LoginRequiredMixin,UserPassesTestMixin,UpdateView):
         kwargs = super(ProductUpdateView, self).get_form_kwargs()
         kwargs['cellar'] = self.request.session['cellar']
         return kwargs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['label_images'] = {
+            image.side: image
+            for image in self.object.label_images.select_related('uploaded_by').all()
+        }
+        context['vision_enabled'] = bool(
+            settings.VISION_API_KEY.strip()
+            and settings.VISION_API_URL.strip()
+            and settings.VISION_MODEL.strip()
+        )
+        return context
+
+    def form_valid(self, form):
+        self.object = form.save()
+        if self.request.POST.get('save_label_images') == 'on':
+            from django.core.files.base import ContentFile
+            for side in ('front', 'back'):
+                uploaded = self.request.FILES.get(f'{side}_label_image')
+                if uploaded:
+                    image_record, _ = models.ProductLabelImage.objects.update_or_create(
+                        product=self.object,
+                        side=side,
+                        defaults={'uploaded_by': self.request.user},
+                    )
+                    image_record.image.save(uploaded.name, ContentFile(uploaded.read(MAX_IMAGE_BYTES + 1)), save=True)
+        return super().form_valid(form)
 
 class ProductCopyView(LoginRequiredMixin,UserPassesTestMixin,CreateView):
     login_url = '/'

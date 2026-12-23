@@ -88,7 +88,7 @@ def _prompt():
     )
 
 
-def extract_product_from_image(image_bytes, content_type):
+def extract_product_from_image(image_bytes, content_type, back_image_bytes=None, back_content_type=None):
     api_key = getattr(settings, "VISION_API_KEY", "").strip()
     api_url = _normalize_api_url(getattr(settings, "VISION_API_URL", ""))
     model = getattr(settings, "VISION_MODEL", "").strip()
@@ -98,21 +98,36 @@ def extract_product_from_image(image_bytes, content_type):
         )
 
     encoded_image = base64.b64encode(image_bytes).decode("ascii")
+    content_blocks = [
+        {"type": "text", "text": (
+            "Analyze the front label image and, when provided, the back label image. "
+            "Combine only visible information from both images. "
+            + _prompt()
+        )},
+        {
+            "type": "image_url",
+            "image_url": {
+                "url": f"data:{content_type};base64,{encoded_image}",
+                "detail": "high",
+            },
+        },
+    ]
+    if back_image_bytes is not None:
+        encoded_back = base64.b64encode(back_image_bytes).decode("ascii")
+        content_blocks.append({
+            "type": "image_url",
+            "image_url": {
+                "url": f"data:{back_content_type or content_type};base64,{encoded_back}",
+                "detail": "high",
+            },
+        })
+
     payload = {
         "model": model,
         "messages": [
             {
                 "role": "user",
-                "content": [
-                    {"type": "text", "text": _prompt()},
-                    {
-                        "type": "image_url",
-                        "image_url": {
-                            "url": f"data:{content_type};base64,{encoded_image}",
-                            "detail": "high",
-                        },
-                    },
-                ],
+                "content": content_blocks,
             }
         ],
         "response_format": {"type": "json_object"},
