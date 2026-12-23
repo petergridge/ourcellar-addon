@@ -33,15 +33,29 @@
           <a class="btn btn-sm btn-primary" href="{% url 'cellar:csr-add' %}"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add region</a>
         {% endif %}
     </div>
+    <form method="get" class="d-flex gap-2 my-3" role="search">
+      <label class="visually-hidden" for="region-search">Search regions</label>
+      <input id="region-search" class="form-control" type="search" name="ex"
+        value="{{ request.GET.ex }}" placeholder="Country, state, or region">
+      <button class="btn btn-outline-primary" type="submit">Search</button>
+      {% if request.GET.ex %}
+      <a class="btn btn-outline-secondary" href="{{ request.path }}">Clear</a>
+      {% endif %}
+    </form>
     <div class="table-frame">
     {% if table.rows %}
         {% render_table table %}
     {% else %}
         <div class="empty-state">
             <i class="bi bi-geo-alt" aria-hidden="true"></i>
+            {% if request.GET.ex %}
+            <h2>No regions found</h2>
+            <p>Try a different country, state, or region.</p>
+            {% else %}
             <h2>No regions yet</h2>
             <p>Add wine regions to make product origins easier to compare.</p>
             {% if can_manage_cellar %}<a class="btn btn-primary btn-sm" href="{% url 'cellar:csr-add' %}">Add region</a>{% endif %}
+            {% endif %}
         </div>
     {% endif %}
     </div>

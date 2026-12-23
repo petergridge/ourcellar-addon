@@ -1708,6 +1708,28 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertEqual(sorted_names, list(Style.objects.order_by("name").values_list("name", flat=True)))
 		self.assertLess(sorted_names.index("Alpha Style"), sorted_names.index("Zeta Style"))
 
+	def test_style_search_matches_name_and_description_within_cellar(self):
+		owner = User.objects.create_user(username="style-search-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		other = Cellar.objects.create(name="Other Style Search Cellar", owner=owner)
+		matching = Style.objects.create(name="Special Search Wine", description="White blend", cellar=cellar)
+		Style.objects.create(name="Other Search Wine", description="Red blend", cellar=cellar)
+		Style.objects.create(name="Hidden Search Wine", description="White blend", cellar=other)
+		self.client.force_login(owner)
+
+		response = self.client.get("/cellar/style/list/", {"ex": "SEARCH white"})
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual([row.record.pk for row in response.context["table"].rows], [matching.pk])
+		self.assertContains(response, 'value="SEARCH white"')
+		self.assertContains(response, 'href="/cellar/style/list/">Clear</a>')
+		self.assertContains(self.client.get("/cellar/style/list/", {"ex": "no-such-style"}), "No styles found")
+		sorted_response = self.client.get("/cellar/style/list/", {"ex": "search", "sort": "name"})
+		names = [row.record.name for row in sorted_response.context["table"].rows]
+		self.assertEqual(names, ["Other Search Wine", "Special Search Wine"])
+		self.assertContains(sorted_response, "ex=search&amp;sort=")
+
 	def test_style_list_shows_all_styles_without_pagination(self):
 		owner = User.objects.create_user(username="style-unpaginated-user")
 		create_default_cellar_and_rack(owner)
@@ -2281,7 +2303,20 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertContains(response, "Adelaide Hills")
 		self.assertContains(response, "Yarra Valley")
 		self.assertNotContains(response, "Marlborough")
+		self.assertContains(response, 'value="Australia"')
+		self.assertContains(response, 'href="/cellar/csr/list/">Clear</a>')
+		self.assertContains(self.client.get("/cellar/csr/list/", {"ex": "no-such-region"}), "No regions found")
 		self.assertFalse(hasattr(response.context["table"], "page"))
+
+	def test_region_search_matches_country_state_and_region(self):
+		owner = User.objects.create_user(username="region-search-user")
+		create_default_cellar_and_rack(owner)
+		self.client.force_login(owner)
+		for query in ("australia", "victoria", "yarra", "victoria yarra"):
+			with self.subTest(query=query):
+				response = self.client.get("/cellar/csr/list/", {"ex": query})
+				self.assertEqual(response.status_code, 200)
+				self.assertTrue(any(row.record.region == "Yarra Valley" for row in response.context["table"].rows))
 
 	def test_seeded_wine_regions_are_shared_and_region_links_work(self):
 		owner = User.objects.create_user(username="wine-regions-user")

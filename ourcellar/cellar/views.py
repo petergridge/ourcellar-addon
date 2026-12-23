@@ -1283,9 +1283,12 @@ class StyleListView(LoginRequiredMixin,UserPassesTestMixin,django_tables2.Single
         return has_access2(app_name, security, self.request.user)
 
     def get_queryset(self):
-        return models.Style.objects.filter(
+        queryset = models.Style.objects.filter(
             Q(cellar_id=self.request.session.get('cellar')) | Q(cellar__isnull=True)
         )
+        for term in self.request.GET.get('ex', '').split():
+            queryset = queryset.filter(Q(name__icontains=term) | Q(description__icontains=term))
+        return queryset
 
 
 class CSRCreateView(LoginRequiredMixin,UserPassesTestMixin,CreateView):

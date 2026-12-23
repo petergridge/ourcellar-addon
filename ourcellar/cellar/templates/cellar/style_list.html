@@ -34,15 +34,29 @@
         <a class="btn btn-sm btn-primary" href="{% url 'cellar:style-add' %}"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add style</a>
       {% endif %}
     </div>
+    <form method="get" class="d-flex gap-2 my-3" role="search">
+      <label class="visually-hidden" for="style-search">Search styles</label>
+      <input id="style-search" class="form-control" type="search" name="ex"
+        value="{{ request.GET.ex }}" placeholder="Name or description">
+      <button class="btn btn-outline-primary" type="submit">Search</button>
+      {% if request.GET.ex %}
+      <a class="btn btn-outline-secondary" href="{{ request.path }}">Clear</a>
+      {% endif %}
+    </form>
     <div class="table-frame">
     {% if table.rows %}
         {% render_table table %}
     {% else %}
         <div class="empty-state">
             <i class="bi bi-tags" aria-hidden="true"></i>
+            {% if request.GET.ex %}
+            <h2>No styles found</h2>
+            <p>Try a different name or description.</p>
+            {% else %}
             <h2>No styles yet</h2>
             <p>Create a style to classify products consistently.</p>
             {% if can_manage_cellar %}<a class="btn btn-primary btn-sm" href="{% url 'cellar:style-add' %}">Add style</a>{% endif %}
+            {% endif %}
         </div>
     {% endif %}
     </div>

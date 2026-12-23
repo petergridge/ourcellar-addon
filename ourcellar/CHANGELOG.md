@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.25
+
+- Added search to the Styles and Regions lists.
+- If you ran 1.1.24, restore a pre-1.1.24 backup before using this version;
+	restoring a backup discards subsequent changes.
+
 ## 1.1.23
 
 - Added optional WLED row and column lights for the next bottle on a pick list.
