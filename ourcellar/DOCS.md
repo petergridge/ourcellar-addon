@@ -59,6 +59,23 @@ device, take a clear photo, and choose **Read label**. Review every extracted
 field before saving. AI is helpful, but it has not tasted the wine and may still
 mistake a decorative word for the actual product name.
 
+You can optionally add a drinking window and cellaring notes yourself. To look
+for suggestions, enter the wine name, vineyard/producer and vintage, then choose
+**Find wine details**. This sends the entered identity and region to OpenAI and
+may incur search and model charges. Review the identified wine, vintage and
+clickable citations carefully: search results and AI summaries can be incorrect
+or refer to a different wine. Select a passage and choose the field to fill;
+existing values are replaced only after confirmation. The returned source URLs
+and retrieval date are added to that field's editable source notes. They are
+the sources returned for the search, not proof that every source supports the
+selected passage. Review and adjust them before saving the product.
+
+Wine detail search requires an OpenAI API key, the standard OpenAI API URL and
+a model that supports Responses API web search. Other label-scanning providers
+can still scan labels, but cannot currently use this search. An unsupported
+model, insufficient quota, a failed search or missing citations produces an
+error; manual entry remains available.
+
 ### 4. Record the purchase
 
 After saving a new product, HA Cellar opens **Add purchase**. Record the date,

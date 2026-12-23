@@ -106,6 +106,10 @@ class Product(models.Model):
     csr = models.ForeignKey(CountryStateRegion, blank=True, null=True, on_delete=models.CASCADE, related_name='product_csr', verbose_name='Region')
     current_value = models.DecimalField(blank=True, default=0, max_digits=6, decimal_places=2)
     producer_url = models.URLField(blank=True, max_length=200,verbose_name='Web Page')
+    drinking_window = models.CharField(blank=True, max_length=200)
+    drinking_window_source = models.TextField(blank=True)
+    cellaring_notes = models.TextField(blank=True)
+    cellaring_notes_source = models.TextField(blank=True)
     active = models.BooleanField(default=True)
     class Meta:
         unique_together = ('cellar','name', 'year',)

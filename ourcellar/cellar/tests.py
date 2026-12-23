@@ -20,12 +20,100 @@ from django.contrib.auth.models import Group, User
 
 from cellar.bootstrap import create_default_cellar_and_rack, ensure_cellar_roles
 from cellar.vision import VisionAPIError, VisionConfigurationError, extract_product_from_image
+from cellar.wine_research import WineResearchError, find_wine_details
 from cellar.wled import WLEDConfigurationError, WLEDError, build_cell_segments, sync_pick_lights
 from cellar_project.ingress import IngressPrefixMiddleware
 from cellar.models import Cellar, CellarUser, CountryStateRegion, Inventory, InventoryLocation, Location, Product, ProductLabelImage, Purchase, Rack, RackWLEDSettings, Request, RequestInventory, Style
 from help.models import Function, Menu, MenuItem, Role, RoleFunction, UserRole
 
 # Create your tests here.
+
+
+@override_settings(VISION_API_KEY='test-key', VISION_API_URL='https://api.openai.com/v1/chat/completions', VISION_MODEL='gpt-4.1-mini')
+class WineResearchClientTests(SimpleTestCase):
+	def response(self, citations=None, search=True):
+		items = []
+		if search:
+			items.append({'type': 'web_search_call', 'status': 'completed'})
+		items.append({'type': 'message', 'content': [{'type': 'output_text', 'text': 'Wine source',
+			'annotations': citations if citations is not None else [
+				{'type': 'url_citation', 'url': 'https://example.com/wine', 'title': 'Wine', 'start_index': 5, 'end_index': 11},
+			]}]})
+		response = MagicMock()
+		response.__enter__.return_value.read.return_value = json.dumps({'status': 'completed', 'output': items}).encode()
+		return response
+
+	def test_search_uses_responses_api_and_citations(self):
+		with patch('cellar.wine_research.request.build_opener') as opener:
+			opener.return_value.open.return_value = self.response()
+			result = find_wine_details({'name': 'Wine', 'vinyard': 'Producer', 'year': '2020'})
+			provider_request = opener.return_value.open.call_args.args[0]
+			payload = json.loads(provider_request.data)
+			self.assertEqual(provider_request.full_url, 'https://api.openai.com/v1/responses')
+			self.assertEqual(payload['tools'][0]['type'], 'web_search')
+			self.assertEqual(payload['tool_choice'], 'required')
+			self.assertFalse(payload['store'])
+			self.assertEqual(result['citations'][0]['url'], 'https://example.com/wine')
+			self.assertEqual(result['text'], 'Wine source')
+
+	def test_rejects_missing_search_or_unusable_citations(self):
+		for response in (self.response(search=False), self.response(citations=[]), self.response(citations=[
+			{'type': 'url_citation', 'url': 'javascript:alert(1)', 'start_index': 0, 'end_index': 4},
+		])):
+			with self.subTest(response=response), patch('cellar.wine_research.request.build_opener') as opener:
+				opener.return_value.open.return_value = response
+				with self.assertRaises(WineResearchError):
+					find_wine_details({'name': 'Wine'})
+
+	@override_settings(VISION_API_URL='https://other.example/v1/chat/completions')
+	def test_rejects_other_providers_without_sending_key(self):
+		with patch('cellar.wine_research.request.build_opener') as opener:
+			with self.assertRaises(WineResearchError):
+				find_wine_details({'name': 'Wine'})
+			opener.assert_not_called()
+
+
+@override_settings(VISION_API_KEY='test-key', VISION_API_URL='https://api.openai.com/v1', VISION_MODEL='gpt-4.1-mini')
+class WineResearchViewTests(TestCase):
+	def setUp(self):
+		self.owner = User.objects.create_user(username='research-owner')
+		create_default_cellar_and_rack(self.owner)
+		self.cellar = Cellar.objects.get(owner=self.owner)
+		self.style = Style.objects.create(name='Research Style', cellar=self.cellar)
+		self.client.force_login(self.owner)
+		self.client.get('/cellar/r')
+		self.identity = {'name': 'Wine', 'vinyard': 'Producer', 'year': '2020', 'region': 'Region'}
+
+	def test_search_is_explicit_and_does_not_change_product(self):
+		product = Product.objects.create(cellar=self.cellar, style=self.style, name='Wine', year=2020,
+			drinking_window='Existing', cellaring_notes='Existing notes')
+		with patch('cellar.views.find_wine_details', return_value={'text': 'Review', 'citations': [], 'retrieved': '2025-01-01'}) as search:
+			response = self.client.post('/cellar/product/find-wine-details/', self.identity)
+		self.assertEqual(response.status_code, 200)
+		search.assert_called_once_with(self.identity)
+		product.refresh_from_db()
+		self.assertEqual(product.drinking_window, 'Existing')
+		self.assertEqual(product.cellaring_notes, 'Existing notes')
+
+	def test_requires_identity_and_access(self):
+		with patch('cellar.views.find_wine_details') as search:
+			self.assertEqual(self.client.post('/cellar/product/find-wine-details/', {'name': 'Wine'}).status_code, 400)
+			read_only = Role.objects.get(name='Read Only', namespace='cellar')
+			self.client.get(f'/help/role/{read_only.pk}/')
+			self.assertEqual(self.client.post('/cellar/product/find-wine-details/', self.identity).status_code, 403)
+			search.assert_not_called()
+
+	def test_product_form_persists_details_and_sources(self):
+		response = self.client.post('/cellar/product/add/', {
+			'cellar': self.cellar.pk, 'style': self.style.pk, 'name': 'Saved Research Wine', 'year': '2020',
+			'vinyard': 'Producer', 'current_value': '0', 'drinking_window': '2025-2030',
+			'drinking_window_source': 'https://example.com/window', 'cellaring_notes': 'Keep cool',
+			'cellaring_notes_source': 'https://example.com/notes',
+		})
+		self.assertEqual(response.status_code, 302)
+		product = Product.objects.get(name='Saved Research Wine')
+		self.assertEqual(product.drinking_window, '2025-2030')
+		self.assertEqual(product.cellaring_notes_source, 'https://example.com/notes')
 
 
 class WLEDMappingTests(SimpleTestCase):
