@@ -154,6 +154,7 @@
 {% block script %}
 <script>
     const canPick = {{ can_manage_cellar|yesno:"true,false" }};
+    const wledEnabled = {{ wled_enabled|yesno:"true,false" }};
 
     async function Info(cell,user,request_enabled) {
         const url = `cellar/info/${cell}/`;
@@ -182,6 +183,23 @@
         }
 
         const items = data.items || [data];
+        const locationInfo = document.createElement("div");
+        locationInfo.className = "d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3";
+        const coordinates = document.createElement("div");
+        coordinates.className = "small text-body-secondary";
+        coordinates.textContent = `Row ${data.row}, Column ${data.column}`;
+        locationInfo.append(coordinates);
+        if (wledEnabled && canPick) {
+            const highlightButton = document.createElement("button");
+            highlightButton.type = "button";
+            highlightButton.className = "btn btn-outline-primary btn-sm";
+            highlightButton.textContent = "Highlight cell";
+            highlightButton.setAttribute("aria-label", `Highlight row ${data.row}, column ${data.column} with WLED`);
+            highlightButton.addEventListener("click", () => HighlightCell(cell, highlightButton));
+            locationInfo.append(highlightButton);
+        }
+        modalHeader.append(locationInfo);
+
         const products = new Map();
         for (const item of items) {
             const key = item.product_pk ?? Symbol();
@@ -206,7 +224,10 @@
             }
             details.append(title);
             const summary = document.createElement("div");
-            summary.textContent = [product.style, productItems.length === 1 ? product.reserved : ""].filter(Boolean).join(" | ");
+            summary.textContent = [
+                product.style,
+                productItems.length === 1 && product.reserved !== "In Stock" ? product.reserved : "",
+            ].filter(Boolean).join(" | ");
             details.append(summary);
 
             if (product.label_images && product.label_images.length) {
@@ -236,7 +257,7 @@
                 if (productItems.length > 1) {
                     const status = document.createElement("div");
                     status.className = "small text-body-secondary";
-                    status.textContent = `Position ${item.slot}: ${item.reserved}`;
+                    status.textContent = `Position ${item.slot}${item.reserved !== "In Stock" ? `: ${item.reserved}` : ""}`;
                     position.append(status);
                 }
                 if (canPick && item.reserved === "In Stock") {
@@ -291,6 +312,27 @@
             .map((item) => [item.name, item.country, item.state, item.region]);
         renderDetailsTable("csr", ["Product", "Country", "State", "Region"], regionRows);
 
+    }
+
+    async function HighlightCell(cell, button) {
+        button.disabled = true;
+        try {
+            const response = await fetch("{% url 'cellar:rack-wled-highlight' %}", {
+                method: "POST",
+                credentials: "same-origin",
+                headers: {"X-CSRFToken": getCookie('csrftoken')},
+                body: new URLSearchParams({cell_id: cell}),
+            });
+            const data = await response.json();
+            if (!response.ok || data.status !== "OK") {
+                throw new Error(data.message || "The cell could not be highlighted.");
+            }
+            showToast(`Row ${data.row}, column ${data.column} highlighted.`, "success");
+        } catch (error) {
+            showToast(error.message || "The cell could not be highlighted.", "danger");
+        } finally {
+            button.disabled = false;
+        }
     }
 
     async function PickBottle(cell, user, slot) {

@@ -20,7 +20,7 @@ from django.contrib.auth.models import Group, User
 
 from cellar.bootstrap import create_default_cellar_and_rack, ensure_cellar_roles
 from cellar.vision import VisionAPIError, VisionConfigurationError, extract_product_from_image
-from cellar.wled import WLEDConfigurationError, WLEDError, build_cell_segments, sync_pick_lights
+from cellar.wled import PICK_LIGHT_COLORS, WLEDConfigurationError, WLEDError, build_cell_segments, build_pick_segments, sync_pick_lights
 from cellar_project.ingress import IngressPrefixMiddleware
 from cellar.models import Cellar, CellarUser, CountryStateRegion, Inventory, InventoryLocation, Location, Product, ProductLabelImage, Purchase, Rack, RackWLEDSettings, Request, RequestInventory, Style
 from help.models import Function, Menu, MenuItem, Role, RoleFunction, UserRole
@@ -42,6 +42,66 @@ class WLEDMappingTests(SimpleTestCase):
 			with self.subTest(row=row, column=column, lengths=lengths):
 				with self.assertRaises(WLEDConfigurationError):
 					build_cell_segments(row, column, settings, lengths)
+
+	def test_maps_configured_led_run_in_forward_and_reverse_directions(self):
+		settings = SimpleNamespace(
+			x_segment=0, y_segment=1, x_start=10, y_start=50,
+			x_step=20, y_step=-20, leds_per_cell=20,
+		)
+		self.assertEqual(build_cell_segments(2, 2, settings, {0: 100, 1: 100}), [
+			{'id': 0, 'i': [0, 100, '000000', 30, 50, '00FF00']},
+			{'id': 1, 'i': [0, 100, '000000', 11, 31, '00FF00']},
+		])
+
+	def test_rejects_led_run_outside_segment(self):
+		settings = SimpleNamespace(
+			x_segment=0, y_segment=1, x_start=5, y_start=5,
+			x_step=1, y_step=1, leds_per_cell=20,
+		)
+		with self.assertRaises(WLEDConfigurationError):
+			build_cell_segments(1, 1, settings, {0: 10, 1: 10})
+
+	def test_maps_six_cells_to_distinct_colors_and_clears_each_segment_first(self):
+		settings = SimpleNamespace(
+			x_segment=0, y_segment=1, x_start=0, y_start=0,
+			x_step=20, y_step=20, leds_per_cell=20,
+		)
+		cells = [(row, column) for row, column in ((1, 1), (1, 2), (2, 1), (2, 2), (3, 1), (3, 2))]
+		segments = build_pick_segments(cells, settings, {0: 200, 1: 200})
+		self.assertEqual(segments[0]['i'][:3], [0, 200, '000000'])
+		self.assertEqual(segments[0]['i'][3:], [
+			0, 20, PICK_LIGHT_COLORS[0]['hex'],
+			20, 40, PICK_LIGHT_COLORS[1]['hex'],
+			0, 20, PICK_LIGHT_COLORS[2]['hex'],
+			20, 40, PICK_LIGHT_COLORS[3]['hex'],
+			0, 20, PICK_LIGHT_COLORS[4]['hex'],
+			20, 40, PICK_LIGHT_COLORS[5]['hex'],
+		])
+		self.assertEqual(len({color['hex'] for color in PICK_LIGHT_COLORS}), 6)
+		with self.assertRaises(WLEDConfigurationError):
+			build_pick_segments(cells + [(4, 1)], settings, {0: 200, 1: 200})
+
+	def test_sends_multiple_colored_cell_ranges_to_wled(self):
+		settings = SimpleNamespace(
+			address="192.168.1.20", x_segment=0, y_segment=1,
+			x_start=0, y_start=0, x_step=20, y_step=20,
+			leds_per_cell=20, brightness=64,
+		)
+		state = MagicMock()
+		state.__enter__.return_value.read.return_value = json.dumps({
+			"seg": [{"id": 0, "len": 200}, {"id": 1, "len": 200}],
+		}).encode()
+		success = MagicMock()
+		success.__enter__.return_value.read.return_value = b'{"success": true}'
+		with patch("cellar.wled.request.build_opener") as build_opener:
+			open_url = build_opener.return_value.open
+			open_url.side_effect = [state, success, success]
+			sync_pick_lights(settings, cells=[(1, 1), (2, 2)])
+		payload = json.loads(open_url.call_args_list[2].args[0].data)
+		self.assertEqual(payload["seg"], [
+			{"id": 0, "i": [0, 200, "000000", 0, 20, PICK_LIGHT_COLORS[0]["hex"], 20, 40, PICK_LIGHT_COLORS[1]["hex"]]},
+			{"id": 1, "i": [0, 200, "000000", 0, 20, PICK_LIGHT_COLORS[0]["hex"], 20, 40, PICK_LIGHT_COLORS[1]["hex"]]},
+		])
 
 	def test_sends_sequential_segment_updates_and_clears_only_those_segments(self):
 		settings = SimpleNamespace(address='192.168.1.20', x_segment=0, y_segment=1, x_start=0, y_start=0, x_step=1, y_step=1, brightness=64)
@@ -529,13 +589,13 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertContains(self.client.get(f"/cellar/rack/configure/{rack.pk}/"), f'href="{url}"')
 		data = {
 			"enabled": "on", "address": "192.168.1.20", "x_segment": 0, "y_segment": 1,
-			"x_start": 2, "y_start": 8, "x_step": 2, "y_step": -1, "brightness": 64,
+			"x_start": 2, "y_start": 8, "x_step": 2, "y_step": -1, "leds_per_cell": 20, "brightness": 64,
 		}
 		response = self.client.post(url, data)
 		self.assertEqual(response.status_code, 302)
 		settings_record = RackWLEDSettings.objects.get(rack=rack)
 		self.assertTrue(settings_record.enabled)
-		self.assertEqual((settings_record.address, settings_record.y_step), ("192.168.1.20", -1))
+		self.assertEqual((settings_record.address, settings_record.y_step, settings_record.leds_per_cell), ("192.168.1.20", -1, 20))
 		with patch("cellar.views.sync_pick_lights") as sync:
 			response = self.client.post(url, dict(data, action="test"))
 			self.assertRedirects(response, url, fetch_redirect_response=False)
@@ -543,7 +603,8 @@ class DefaultCellarBootstrapTests(TestCase):
 		with patch("cellar.views.sync_pick_lights", side_effect=WLEDError("Controller offline")):
 			response = self.client.post(url, dict(data, action="test"), follow=True)
 			self.assertContains(response, "Controller offline")
-		for field, value in (("address", "127.0.0.1"), ("y_segment", 0), ("x_step", 0)):
+		for field, value in (("address", "127.0.0.1"), ("y_segment", 0), ("x_step", 0),
+							 ("leds_per_cell", 0), ("leds_per_cell", 501)):
 			with self.subTest(field=field):
 				invalid = dict(data, **{field: value})
 				response = self.client.post(url, invalid)
@@ -553,6 +614,13 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.client.get(f"/help/role/{read_only.pk}/")
 		self.assertEqual(self.client.get(url).status_code, 403)
 		self.assertEqual(self.client.post(url, data).status_code, 403)
+
+	def test_default_cell_highlight_matches_twenty_led_section(self):
+		owner = User.objects.create_user(username="wled-run-default-owner")
+		create_default_cellar_and_rack(owner)
+		rack = Rack.objects.get(cellar__owner=owner)
+		settings = RackWLEDSettings.objects.create(rack=rack, address="192.168.1.20")
+		self.assertEqual((settings.leds_per_cell, settings.x_step, settings.y_step), (20, 20, 20))
 
 	def test_wled_tracks_next_reserved_cell_and_clears_after_picking(self):
 		owner = User.objects.create_user(username="rack-wled-picking-owner")
@@ -577,11 +645,20 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertContains(page, 'id="wled-status"')
 		self.assertContains(page, 'id="wled-refresh"')
 		self.assertContains(page, 'id="wled-off"')
+		self.assertContains(page, 'id="wled-legend"')
+		self.assertContains(page, "result.total > result.cells.length")
+		self.assertContains(page, "cell.color_name")
 		url = f"/cellar/rack/{rack.pk}/wled/sync/"
 		with patch("cellar.views.sync_pick_lights") as sync:
 			response = self.client.post(url, {"request_id": pick_list.pk})
-			self.assertEqual(response.json(), {"status": "OK", "row": 2, "column": 2})
-			sync.assert_called_with(settings_record, row=2, column=2)
+			self.assertEqual(response.json(), {
+				"status": "OK", "row": 2, "column": 2, "total": 2,
+				"cells": [
+					{"row": 2, "column": 2, "color": PICK_LIGHT_COLORS[0]["hex"], "color_name": PICK_LIGHT_COLORS[0]["name"]},
+					{"row": 1, "column": 1, "color": PICK_LIGHT_COLORS[1]["hex"], "color_name": PICK_LIGHT_COLORS[1]["name"]},
+				],
+			})
+			sync.assert_called_with(settings_record, cells=[(2, 2), (1, 1)])
 			pick = self.client.post(
 				f"/cellar/pick/{second_location.pk}/",
 				data=json.dumps({"payload": {"slot": 1, "request": pick_list.pk}}),
@@ -589,8 +666,10 @@ class DefaultCellarBootstrapTests(TestCase):
 			)
 			self.assertEqual(pick.status_code, 200)
 			response = self.client.post(url, {"request_id": pick_list.pk})
-			self.assertEqual(response.json(), {"status": "OK", "row": 1, "column": 1})
-			sync.assert_called_with(settings_record, row=1, column=1)
+			self.assertEqual(response.json()["cells"], [
+				{"row": 1, "column": 1, "color": PICK_LIGHT_COLORS[0]["hex"], "color_name": PICK_LIGHT_COLORS[0]["name"]},
+			])
+			sync.assert_called_with(settings_record, cells=[(1, 1)])
 			pick = self.client.post(
 				f"/cellar/pick/{first_location.pk}/",
 				data=json.dumps({"payload": {"slot": 1, "request": pick_list.pk}}),
@@ -598,8 +677,53 @@ class DefaultCellarBootstrapTests(TestCase):
 			)
 			self.assertEqual(pick.status_code, 200)
 			response = self.client.post(url, {"request_id": pick_list.pk})
-			self.assertEqual(response.json(), {"status": "OK", "row": None, "column": None})
+			self.assertEqual(response.json(), {"status": "OK", "row": None, "column": None, "cells": [], "total": 0})
 			sync.assert_called_with(settings_record)
+
+	def test_wled_sync_highlights_at_most_six_pending_cells_and_reports_total(self):
+		owner = User.objects.create_user(username="rack-wled-six-cell-owner")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
+		settings_record = RackWLEDSettings.objects.create(rack=rack, enabled=True, address="192.168.1.20")
+		style = Style.objects.create(name="WLED Six Cell Style", cellar=cellar)
+		pick_list = Request.objects.create(cellar=cellar)
+		locations = [Location.objects.get(rack=rack, row=1, column=1)]
+		for coordinate in range(2, 8):
+			locations.append(Location.objects.create(rack=rack, row=coordinate, column=coordinate))
+		for location in locations:
+			product = Product.objects.create(cellar=cellar, name=f"Cell {location.column}", style=style)
+			bottle = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.RESERVED, request=pick_list)
+			location.inventory = bottle
+			location.save(update_fields=["inventory"])
+			RequestInventory.objects.create(request=pick_list, location=location, inventory=bottle)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		with patch("cellar.views.sync_pick_lights") as sync:
+			response = self.client.post(f"/cellar/rack/{rack.pk}/wled/sync/", {"request_id": pick_list.pk})
+		self.assertEqual(response.status_code, 200)
+		payload = response.json()
+		self.assertEqual(payload["total"], 7)
+		self.assertEqual(len(payload["cells"]), 6)
+		self.assertEqual([(cell["row"], cell["column"]) for cell in payload["cells"]], [
+			(7, 7), (6, 6), (5, 5), (4, 4), (3, 3), (2, 2),
+		])
+		self.assertEqual([cell["color"] for cell in payload["cells"]], [color["hex"] for color in PICK_LIGHT_COLORS])
+		sync.assert_called_once_with(settings_record, cells=[(coordinate, coordinate) for coordinate in range(7, 1, -1)])
+		pick_response = self.client.post(
+			f"/cellar/pick/{locations[-1].pk}/",
+			data=json.dumps({"payload": {"slot": 1, "request": pick_list.pk}}),
+			content_type="application/json", HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+		)
+		self.assertEqual(pick_response.status_code, 200)
+		with patch("cellar.views.sync_pick_lights") as sync:
+			response = self.client.post(f"/cellar/rack/{rack.pk}/wled/sync/", {"request_id": pick_list.pk})
+		self.assertEqual(response.json()["total"], 6)
+		self.assertEqual([(cell["row"], cell["column"]) for cell in response.json()["cells"]], [
+			(coordinate, coordinate) for coordinate in range(6, 0, -1)
+		])
+		self.assertEqual(response.json()["cells"][0]["color"], PICK_LIGHT_COLORS[0]["hex"])
+		sync.assert_called_once_with(settings_record, cells=[(coordinate, coordinate) for coordinate in range(6, 0, -1)])
 
 	def test_wled_sync_handles_offline_and_rejects_unauthorized_requests(self):
 		owner = User.objects.create_user(username="rack-wled-offline-owner")
@@ -663,6 +787,55 @@ class DefaultCellarBootstrapTests(TestCase):
 			token = client.cookies["csrftoken"].value
 			self.assertEqual(client.post(url, {"request_id": pick_list.pk}, HTTP_X_CSRFTOKEN=token).status_code, 200)
 			sync.assert_called_once()
+
+	def test_inventory_popup_can_highlight_only_an_active_cell_in_the_active_cellar(self):
+		owner = User.objects.create_user(username="wled-cell-highlight-owner")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
+		settings_record = RackWLEDSettings.objects.create(rack=rack, enabled=True, address="192.168.1.20")
+		cell = Location.objects.get(rack=rack, row=1, column=1)
+		self.client.force_login(owner)
+		page = self.client.get("/cellar/r")
+		self.assertContains(page, "const wledEnabled = true;")
+		with patch("cellar.views.sync_pick_lights") as sync:
+			response = self.client.post("/cellar/rack/wled/highlight/", {"cell_id": cell.pk})
+		self.assertEqual(response.json(), {"status": "OK", "row": 1, "column": 1})
+		sync.assert_called_once_with(settings_record, row=1, column=1)
+		other_cellar = Cellar.objects.create(name="Other Highlight Cellar", owner=owner)
+		other_rack = Rack.objects.create(cellar=other_cellar, name="Other Highlight Rack")
+		other_cell = Location.objects.get(rack=other_rack, row=1, column=1)
+		with patch("cellar.views.sync_pick_lights") as sync:
+			self.assertEqual(self.client.post("/cellar/rack/wled/highlight/", {"cell_id": other_cell.pk}).status_code, 404)
+			sync.assert_not_called()
+		read_only = Role.objects.get(name="Read Only", namespace="cellar")
+		self.client.get(f"/help/role/{read_only.pk}/")
+		with patch("cellar.views.sync_pick_lights") as sync:
+			self.assertEqual(self.client.post("/cellar/rack/wled/highlight/", {"cell_id": cell.pk}).status_code, 403)
+			sync.assert_not_called()
+
+	def test_wled_cell_highlight_requires_csrf_and_reports_controller_errors(self):
+		owner = User.objects.create_user(username="wled-highlight-csrf-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
+		RackWLEDSettings.objects.create(rack=rack, enabled=True, address="192.168.1.20")
+		cell = Location.objects.get(rack=rack, row=1, column=1)
+		client = Client(enforce_csrf_checks=True)
+		client.force_login(owner)
+		client.get("/cellar/r")
+		url = "/cellar/rack/wled/highlight/"
+		with patch("cellar.views.sync_pick_lights") as sync:
+			self.assertEqual(client.post(url, {"cell_id": cell.pk}).status_code, 403)
+			sync.assert_not_called()
+			token = client.cookies["csrftoken"].value
+			response = client.post(url, {"cell_id": cell.pk}, HTTP_X_CSRFTOKEN=token)
+			self.assertEqual(response.status_code, 200)
+			self.assertEqual(sync.call_count, 1)
+		with patch("cellar.views.sync_pick_lights", side_effect=WLEDError("Controller offline")):
+			response = client.post(url, {"cell_id": cell.pk}, HTTP_X_CSRFTOKEN=token)
+		self.assertEqual(response.status_code, 502)
+		self.assertEqual(response.json()["message"], "Controller offline")
 
 	def test_configure_adds_columns_on_either_edge_preserving_bottles(self):
 		owner = User.objects.create_user(username="rack-insert-column-user")
@@ -2776,6 +2949,7 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertEqual(details["name"], "Details Wine")
 		self.assertEqual(str(details["year"]), "2020")
 		self.assertEqual(details["style"], "Details Style")
+		self.assertEqual((details["row"], details["column"]), (1, 1))
 		self.assertNotIn("variety_data", details)
 		self.assertEqual([item["name"] for item in details["items"]], ["Details Wine", "Second Details Wine"])
 		self.assertEqual([item["slot"] for item in details["items"]], [1, 2])
@@ -2791,6 +2965,11 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertContains(rack_page, 'reserveButton.addEventListener("click", () => Reserve(cell, item.slot));')
 		self.assertContains(rack_page, 'pickButton.textContent = "Pick"')
 		self.assertContains(rack_page, 'pickButton.addEventListener("click", () => PickBottle(cell, user, item.slot));')
+		self.assertContains(rack_page, 'coordinates.textContent = `Row ${data.row}, Column ${data.column}`;')
+		self.assertContains(rack_page, 'status.textContent = `Position ${item.slot}${item.reserved !== "In Stock"')
+		self.assertNotContains(rack_page, 'item.slot}: ${item.reserved}`')
+		self.assertContains(rack_page, 'status.textContent = `Position ${item.slot}${item.reserved !== "In Stock"')
+		self.assertNotContains(rack_page, 'productItems.length === 1 ? product.reserved : ""')
 		self.assertNotContains(rack_page, "Reserve ' + item.name")
 
 	def test_inventory_popup_keeps_identical_bottle_positions_independent(self):

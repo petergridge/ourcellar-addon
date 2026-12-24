@@ -97,6 +97,7 @@
         <button id="wled-refresh" type="button" class="btn btn-outline-secondary btn-sm" title="Refresh rack pick lights"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i><span class="visually-hidden">Refresh rack pick lights</span></button>
         <button id="wled-off" type="button" class="btn btn-outline-secondary btn-sm" title="Turn off rack pick lights"><i class="bi bi-lightbulb-off" aria-hidden="true"></i><span class="visually-hidden">Turn off rack pick lights</span></button>
     </div>
+    <div id="wled-legend" class="d-flex flex-wrap gap-3 small mb-2" aria-label="Highlighted pick locations"></div>
     {% endif %}
     <div class="d-flex border border-1 rounded">
     <table class="rack">
@@ -189,7 +190,9 @@
         wledRequest = wledRequest.then(async () => {
             if (!wledActive && !clear) return;
             const status = document.getElementById('wled-status');
+            const legend = document.getElementById('wled-legend');
             status.textContent = 'Updating rack lights...';
+            legend.replaceChildren();
             try {
                 const response = await fetch('{% url "cellar:rack-wled-sync" rack_pk %}', {
                     method: 'POST',
@@ -200,7 +203,22 @@
                 });
                 const result = await response.json();
                 if (!response.ok || result.status !== 'OK') throw new Error(result.message || 'Rack lights are unavailable.');
-                status.textContent = result.row === null ? 'Rack pick lights off.' : `Rack lights: row ${result.row}, column ${result.column}.`;
+                if (!result.cells.length) {
+                    status.textContent = 'Rack pick lights off.';
+                    return;
+                }
+                status.textContent = result.total > result.cells.length
+                    ? `Highlighting ${result.cells.length} of ${result.total} pick cells.`
+                    : `Highlighting ${result.cells.length} pick cell${result.cells.length === 1 ? '' : 's'}.`;
+                for (const cell of result.cells) {
+                    const entry = document.createElement('span');
+                    entry.className = 'd-inline-flex align-items-center gap-1';
+                    const swatch = document.createElement('span');
+                    swatch.setAttribute('aria-hidden', 'true');
+                    swatch.style.cssText = `display:inline-block;width:12px;height:12px;border-radius:2px;background:#${cell.color}`;
+                    entry.append(swatch, document.createTextNode(`Row ${cell.row}, column ${cell.column}: ${cell.color_name}`));
+                    legend.append(entry);
+                }
             } catch (error) {
                 status.textContent = error.message || 'Rack lights are unavailable.';
             }

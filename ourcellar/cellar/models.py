@@ -62,8 +62,13 @@ class RackWLEDSettings(models.Model):
     y_segment = models.PositiveSmallIntegerField(default=1, validators=[MaxValueValidator(255)])
     x_start = models.PositiveSmallIntegerField(default=0)
     y_start = models.PositiveSmallIntegerField(default=0)
-    x_step = models.SmallIntegerField(default=1)
-    y_step = models.SmallIntegerField(default=1)
+    x_step = models.SmallIntegerField(default=20)
+    y_step = models.SmallIntegerField(default=20)
+    leds_per_cell = models.PositiveSmallIntegerField(
+        default=20,
+        validators=[MinValueValidator(1), MaxValueValidator(500)],
+        help_text='LEDs to illuminate on each axis for a cell. 20 LEDs is 10 cm at 200 LEDs/m.',
+    )
     brightness = models.PositiveSmallIntegerField(default=64, validators=[MinValueValidator(1), MaxValueValidator(255)])
 
 

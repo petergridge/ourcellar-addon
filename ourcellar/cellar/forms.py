@@ -132,7 +132,7 @@ class Rack_Form(forms.ModelForm):
 class RackWLEDSettingsForm(forms.ModelForm):
     class Meta:
         model = models.RackWLEDSettings
-        fields = ['enabled', 'address', 'x_segment', 'y_segment', 'x_start', 'y_start', 'x_step', 'y_step', 'brightness']
+        fields = ['enabled', 'address', 'x_segment', 'y_segment', 'x_start', 'y_start', 'x_step', 'y_step', 'leds_per_cell', 'brightness']
         labels = {
             'address': 'WLED controller IPv4 address',
             'x_segment': 'Column (X) segment ID',
@@ -141,6 +141,11 @@ class RackWLEDSettingsForm(forms.ModelForm):
             'y_start': 'LED index for row 1',
             'x_step': 'LED index step per column',
             'y_step': 'LED index step per row',
+            'leds_per_cell': 'LEDs to light per cell on each axis',
+        }
+        help_texts = {
+            'x_step': 'Use the LEDs per cell value for adjacent non-overlapping highlights. Use a negative value to reverse direction.',
+            'y_step': 'Use the LEDs per cell value for adjacent non-overlapping highlights. Use a negative value to reverse direction.',
         }
 
     def clean_address(self):

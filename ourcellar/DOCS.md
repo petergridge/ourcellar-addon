@@ -146,16 +146,34 @@ LED strip directly from an ESP32 pin.
 3. Enter the controller address and the X and Y segment IDs. For each axis,
   enter the segment-relative LED index aligned with column 1 or row 1, plus
   the index step between adjacent columns or rows. Use a negative step if the
-  strip runs in the opposite direction. Set brightness and enable the device.
+  strip runs in the opposite direction. Set **LEDs to light per cell on each
+  axis** to the desired section length; the default is 20 LEDs (10 cm on a
+  200-LED/m strip). Set the index step to the spacing between cell starts; for
+  adjacent 10 cm cells, use 20. New configurations default both steps to 20;
+  existing mappings retain their saved step values. Set brightness and enable
+  the device.
 4. Choose **Test row 1, column 1** and check both LEDs. Adjust offsets and steps
   as needed, then save. Recheck the mapping after changing rack dimensions.
 
-Opening a rack's pick view lights its next reserved cell, ordered from the top
-row down and then left to right. Picking a bottle advances the lights; once no
-reserved bottles remain on that rack, the two configured segments are turned
-off. Use the lightbulb-off button to turn them off manually before leaving the
-view or switching racks. Use the refresh button to resume or retry the lights.
-If the controller is offline, a status message is shown and picking still works.
+Opening a rack's pick view highlights up to six reserved cells on that rack,
+ordered from the top row down and then left to right. Each cell gets a distinct
+color shown in the on-screen legend. After a bottle is picked, the lights are
+refreshed so that cell is cleared and the next pending cell can be shown. Once
+no reserved bottles remain, the configured segments are turned off. Use the
+lightbulb-off button to turn them off manually before leaving the view or
+switching racks. Use refresh to resume or retry. If the controller is offline,
+a status message is shown and picking still works.
+
+The X and Y strips are shared by all cells. If multiple highlighted cells share
+the same row or column, that shared strip position can display only one of the
+cell colors; the distinct column and row positions remain highlighted.
+
+When WLED is enabled, the rack inventory cell popup also shows its row and
+column and provides **Highlight cell** for Full Access users. This lights that
+cell's configured LED section without changing bottle status. The popup omits
+the redundant **In Stock** label; reserved and other statuses remain visible.
+The highlight action turns off other LEDs in the configured X and Y segments
+before lighting the selected cell sections.
 
 The integration changes the configured segments and the controller's global
 brightness. Use a dedicated controller or ensure other WLED effects will not be

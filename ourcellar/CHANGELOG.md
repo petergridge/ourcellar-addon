@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.28
+
+- Highlight up to six pending pick cells in distinct WLED colors and clear each cell as it is picked.
+- Add configurable WLED LED-run length and show color/coordinate legend on the pick view.
+
 ## 1.1.27
 
 - Allow saved label images to be deleted individually or when archiving a product.

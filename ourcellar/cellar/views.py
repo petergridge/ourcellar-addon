@@ -38,7 +38,7 @@ from cellar.vision import (
     VisionConfigurationError,
     extract_product_from_image,
 )
-from cellar.wled import WLEDError, sync_pick_lights
+from cellar.wled import PICK_LIGHT_COLORS, WLEDError, sync_pick_lights
 from cellar.inventory_service import (
     InventoryTransitionError,
     reserve_bottle,
@@ -499,24 +499,66 @@ def RackWLEDSyncView(request, pk):
     if not request_id.isascii() or not request_id.isdigit() or len(request_id) > 18:
         return HttpResponseBadRequest('Invalid pick list.')
     pick_list = get_object_or_404(models.Request, pk=request_id, cellar=rack.cellar)
-    location = None
+    locations = []
+    total_locations = 0
     if request.POST.get('clear') != '1':
-        location = models.Location.objects.filter(rack=rack, active=True).filter(
+        pending_locations = models.Location.objects.filter(rack=rack, active=True).filter(
             Q(inventory__status=models.Inventory.RESERVED, inventory__request=pick_list)
             | Q(inventory2__status=models.Inventory.RESERVED, inventory2__request=pick_list),
-        ).order_by('-row', 'column', 'pk').first()
+        ).order_by('-row', 'column', 'pk')
+        total_locations = pending_locations.count()
+        locations = list(pending_locations[:len(PICK_LIGHT_COLORS)])
+    cell_coordinates = [(location.row, location.column) for location in locations]
     try:
-        if location:
-            sync_pick_lights(settings_record, row=location.row, column=location.column)
+        if cell_coordinates:
+            sync_pick_lights(settings_record, cells=cell_coordinates)
         else:
             sync_pick_lights(settings_record)
     except WLEDError as exc:
         return JsonResponse({'status': 'ERROR', 'message': str(exc)}, status=502)
     return JsonResponse({
         'status': 'OK',
-        'row': location.row if location else None,
-        'column': location.column if location else None,
+        'row': locations[0].row if locations else None,
+        'column': locations[0].column if locations else None,
+        'cells': [
+            {
+                'row': location.row,
+                'column': location.column,
+                'color': PICK_LIGHT_COLORS[index]['hex'],
+                'color_name': PICK_LIGHT_COLORS[index]['name'],
+            }
+            for index, location in enumerate(locations)
+        ],
+        'total': total_locations,
     })
+
+
+@login_required(login_url='/')
+@require_POST
+def RackWLEDHighlightView(request):
+    role = getattr(request, 'active_cellar_role', None)
+    if not role or not (role.name == 'Full Access' or (role.name == 'Admin' and request.user.is_staff)):
+        return HttpResponseForbidden('Full access is required.')
+    cellar_id = request.session.get('cellar')
+    if not cellar_id:
+        raise Http404('No active cellar.')
+    if not request.user.is_staff and not models.CellarUser.objects.filter(
+        cellar_id=cellar_id, user=request.user, active=True,
+    ).exists():
+        return HttpResponseForbidden('Access denied.')
+    location = get_object_or_404(
+        models.Location.objects.select_related('rack'),
+        pk=request.POST.get('cell_id'),
+        rack__cellar_id=cellar_id,
+        rack__active=True,
+        active=True,
+    )
+    settings_record = get_object_or_404(models.RackWLEDSettings, rack=location.rack, enabled=True)
+    try:
+        sync_pick_lights(settings_record, row=location.row, column=location.column)
+    except WLEDError as exc:
+        return JsonResponse({'status': 'ERROR', 'message': str(exc)}, status=502)
+    return JsonResponse({'status': 'OK', 'row': location.row, 'column': location.column})
 
 
 class RackConfigure(LoginRequiredMixin,UserPassesTestMixin,TemplateView):
@@ -874,6 +916,7 @@ def RackInventoryView(request):
     return render(request, 'cellar/rack_inventoryview.html', {
         'cells': cell_inventory,
         'rack': rack,
+        'wled_enabled': models.RackWLEDSettings.objects.filter(rack=rack, enabled=True).exists(),
         'rows': rows,
         'columnsrange': range(columns),
         'search_query': search_query,
@@ -2375,7 +2418,7 @@ def AJAXCellInfo(request, pk):
             ],
         })
 
-    return JsonResponse({**items[0], 'items': items})
+    return JsonResponse({**items[0], 'items': items, 'row': location.row, 'column': location.column})
 
 @login_required(login_url='/')
 def AJAXToggleConfig(request, pk):
