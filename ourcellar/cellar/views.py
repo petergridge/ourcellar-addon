@@ -994,15 +994,21 @@ def _matched_product_fields(extracted, cellar):
         if style is not None:
             fields['style'] = style.pk
 
-    region_filter = Q(active=True)
-    for field_name in ('country', 'state', 'region'):
-        value = extracted.get(field_name)
-        if isinstance(value, str) and value.strip():
-            region_filter &= Q(**{f'{field_name}__iexact': value.strip()})
-    region_query = models.CountryStateRegion.objects.filter(region_filter)
-    region = region_query.filter(cellar=cellar).first() or region_query.filter(cellar__isnull=True).first()
-    if region is not None:
-        fields['csr'] = region.pk
+    region_values = {
+        field_name: extracted.get(field_name).strip()
+        for field_name in ('country', 'state', 'region')
+        if isinstance(extracted.get(field_name), str) and extracted[field_name].strip()
+    }
+    if len(region_values) == 3:
+        region_query = models.CountryStateRegion.objects.filter(
+            active=True,
+            country__iexact=region_values['country'],
+            state__iexact=region_values['state'],
+            region__iexact=region_values['region'],
+        )
+        region = region_query.filter(cellar=cellar).first() or region_query.filter(cellar__isnull=True).first()
+        if region is not None:
+            fields['csr'] = region.pk
 
     raw_confidence = extracted.get('confidence')
     if not isinstance(raw_confidence, dict):
@@ -1133,7 +1139,71 @@ class ProductCreateView(LoginRequiredMixin,UserPassesTestMixin,CreateView):
         return response
     
     def form_valid(self, form):
-        self.object = form.save()
+        cellar = get_object_or_404(models.Cellar, pk=self.request.session.get('cellar'), active=True)
+        if form.cleaned_data['cellar'].pk != cellar.pk:
+            form.add_error('cellar', 'The product must belong to the active cellar.')
+            return self.form_invalid(form)
+
+        style = form.cleaned_data.get('style')
+        new_style_name = None
+        if self.request.POST.get('create_style') == 'on':
+            new_style_name = self.request.POST.get('create_style_name', '').strip()
+            if not new_style_name or len(new_style_name) > 200:
+                form.add_error(None, 'Enter a valid name for the new style.')
+            else:
+                existing_style = models.Style.objects.filter(name__iexact=new_style_name).first()
+                if existing_style:
+                    if not existing_style.active or existing_style.cellar_id not in (None, cellar.pk):
+                        form.add_error(None, 'A style with this name already exists but is not available in this cellar.')
+                    else:
+                        style = existing_style
+
+        region = form.cleaned_data.get('csr')
+        new_region_values = None
+        if self.request.POST.get('create_region') == 'on':
+            region_values = tuple(
+                self.request.POST.get(f'create_region_{field}', '').strip()
+                for field in ('country', 'state', 'region')
+            )
+            if not all(region_values) or any(len(value) > 100 for value in region_values):
+                form.add_error(None, 'A new region needs a valid country, state, and region name.')
+            else:
+                country, state, region_name = region_values
+                matching_regions = models.CountryStateRegion.objects.filter(
+                    country__iexact=country,
+                    state__iexact=state,
+                    region__iexact=region_name,
+                )
+                existing_region = matching_regions.filter(active=True).filter(
+                    Q(cellar_id=cellar.pk) | Q(cellar__isnull=True),
+                ).first()
+                archived_region = matching_regions.filter(cellar=cellar, active=False).first()
+                if existing_region:
+                    region = existing_region
+                elif archived_region:
+                    form.add_error(None, 'This region already exists in the cellar but is archived.')
+                else:
+                    new_region_values = region_values
+
+        if form.errors:
+            return self.form_invalid(form)
+
+        with transaction.atomic():
+            if new_style_name and style is None:
+                style = models.Style.objects.create(name=new_style_name, cellar=cellar)
+            if new_region_values:
+                region = models.CountryStateRegion.objects.create(
+                    cellar=cellar,
+                    country=new_region_values[0],
+                    state=new_region_values[1],
+                    region=new_region_values[2],
+                )
+            self.object = form.save(commit=False)
+            self.object.cellar = cellar
+            self.object.style = style
+            self.object.csr = region
+            self.object.save()
+            form.save_m2m()
         save_images = self.request.POST.get('save_label_images') == 'on'
         if save_images:
             from django.core.files.base import ContentFile

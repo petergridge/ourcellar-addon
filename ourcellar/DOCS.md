@@ -59,6 +59,12 @@ device, take a clear photo, and choose **Read label**. Review every extracted
 field before saving. AI is helpful, but it has not tasted the wine and may still
 mistake a decorative word for the actual product name.
 
+When a scan identifies a style or a complete country, state, and region that
+are not in the catalog, the form offers an unchecked **Create** option for the
+current cellar. Review the identified values and select only the entries you
+want added when saving. A region is offered for creation only when all three
+parts were identified. Unselected suggestions do not create catalog entries.
+
 To remove a saved label image, edit the product, select **Remove front label**
 or **Remove back label**, and save. When archiving a product, select **Also
 permanently delete saved label images?** to remove all of its saved labels;

@@ -115,6 +115,7 @@
             {% endif %}
             {% if cell.active %}
                 <td>
+                    {% if cell.inventory or cell.inventory2 %}
                     <div class="cell-pair{% if cell.inventory or cell.inventory2 %} inventory-cell{% endif %}{% if cell.capacity == 1 %} single-capacity{% endif %}">
                         {% if cell.pick_grouped %}
                             {% if cell.pick_target_slots %}
@@ -147,6 +148,9 @@
                         {% endfor %}
                         {% endif %}
                     </div>
+                    {% else %}
+                    <div class="cell unused"></div>
+                    {% endif %}
                 </td>
             {% else %}
                 <td class="disabled border-0" ></td>

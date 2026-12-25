@@ -2072,6 +2072,44 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertGreaterEqual(created.pk, 100)
 		self.assertRedirects(created_response, f"/cellar/purchase/add/{created.pk}/", fetch_redirect_response=False)
 
+	def test_product_create_can_create_style_and_region_from_identified_data(self):
+		owner = User.objects.create_user(username="identified-catalog-create-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		response = self.client.post("/cellar/product/add/", {
+			"name": "Identified Catalog Wine", "year": "2022", "cellar": cellar.pk,
+			"style": "", "csr": "", "vinyard": "Estate", "current_value": "18.00",
+			"producer_url": "", "create_style": "on", "create_style_name": "Coastal Red",
+			"create_region": "on", "create_region_country": "Australia",
+			"create_region_state": "Victoria", "create_region_region": "Granite Ridge",
+		})
+		self.assertEqual(response.status_code, 302, getattr(response, "context", None))
+		product = Product.objects.get(cellar=cellar, name="Identified Catalog Wine")
+		self.assertEqual(product.style.name, "Coastal Red")
+		self.assertEqual(product.style.cellar_id, cellar.pk)
+		self.assertEqual((product.csr.country, product.csr.state, product.csr.region),
+			("Australia", "Victoria", "Granite Ridge"))
+		self.assertEqual(product.csr.cellar_id, cellar.pk)
+
+	def test_product_create_does_not_create_catalog_entries_without_explicit_selection(self):
+		owner = User.objects.create_user(username="identified-catalog-opt-in-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		response = self.client.post("/cellar/product/add/", {
+			"name": "Manual Catalog Wine", "year": "2022", "cellar": cellar.pk,
+			"style": Style.objects.get(name="Pinot Noir").pk, "csr": "", "vinyard": "",
+			"current_value": "0", "producer_url": "", "create_style_name": "Unchecked Style",
+			"create_region_country": "Australia", "create_region_state": "Victoria",
+			"create_region_region": "Unchecked Region",
+		})
+		self.assertEqual(response.status_code, 302)
+		self.assertFalse(Style.objects.filter(name="Unchecked Style").exists())
+		self.assertFalse(CountryStateRegion.objects.filter(region="Unchecked Region").exists())
+
 	@override_settings(VISION_API_KEY="configured-key", VISION_API_URL="https://vision.example", VISION_MODEL="vision-model")
 	def test_product_form_offers_ipad_label_capture(self):
 		owner = User.objects.create_user(username="label-camera-user")
@@ -2083,6 +2121,8 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertContains(response, 'id="front-label-image"')
 		self.assertContains(response, 'id="back-label-image"')
 		self.assertContains(response, 'id="save-label-images"')
+		self.assertContains(response, 'id="create-style"')
+		self.assertContains(response, 'id="create-region"')
 		self.assertContains(response, 'enctype="multipart/form-data"')
 		content = response.content.decode()
 		form_start = content.index('<form method="POST" class="form-panel" id="product-form" enctype="multipart/form-data">')
@@ -2142,6 +2182,13 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertEqual(response.json()["confidence"], {"name": 0.96})
 		self.assertEqual(response.json()["raw_text"], "EXAMPLE ESTATE RESERVE SHIRAZ 2021")
 		analyze_label.assert_called_once_with(b"jpeg-data", "image/jpeg")
+		analyze_label.return_value = {"region": "Barossa Valley", "style": "Uncatalogued Style"}
+		partial_region = self.client.post(
+			"/cellar/product/analyze-label/",
+			{"label_image": SimpleUploadedFile("partial.jpg", b"jpeg-data", content_type="image/jpeg")},
+		)
+		self.assertNotIn("csr", partial_region.json()["fields"])
+		self.assertEqual(partial_region.json()["suggestions"]["region"], "Barossa Valley")
 
 	@patch("cellar.views.extract_product_from_image")
 	def test_label_analysis_rejects_unsupported_images(self, analyze_label):
@@ -3130,6 +3177,7 @@ class DefaultCellarBootstrapTests(TestCase):
 		first_bottle = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.RESERVED, request=pick_list)
 		second_bottle = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.RESERVED, request=pick_list)
 		location = Location.objects.get(rack=rack, row=1, column=1)
+		Location.objects.create(rack=rack, row=1, column=2, capacity=2)
 		location.inventory = first_bottle
 		location.inventory2 = second_bottle
 		location.save(update_fields=["inventory", "inventory2"])
@@ -3148,6 +3196,7 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertContains(inventory_page, ">2</span>")
 
 		pick_page = self.client.get(f"/cellar/request/pick/{pick_list.pk}/")
+		self.assertContains(pick_page, '<div class="cell unused"></div>')
 		self.assertContains(pick_page, 'class="rack-slot active grouped-slot pick-highlight"')
 		self.assertContains(pick_page, 'data-pick-slots="1,2"')
 		self.assertContains(pick_page, "ChooseGroupedPick")
@@ -3570,6 +3619,8 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.client.get(f"/help/role/{full_role.pk}/")
 		full_inventory = self.client.get("/cellar/inventory/list/")
 		self.assertContains(full_inventory, 'id="activePickListToggle"')
+		self.assertContains(full_inventory, '>Pick list</label>')
+		self.assertNotContains(full_inventory, f'Pick list {pick_list.pk}')
 		self.assertContains(full_inventory, f"cellar/request/pick/{pick_list.pk}/")
 		self.assertContains(full_inventory, 'reserveButton.textContent = "Add to pick list"')
 		pick_response = self.client.post(

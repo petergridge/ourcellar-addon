@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.29
+
+- Create cellar styles and complete regions from reviewed label scan suggestions.
+- Show six distinct WLED pick-cell highlights, refresh colors after each pick, and style empty picking cells consistently.
+- Remove the pick-list number from the inventory navigation toggle.
+
 ## 1.1.28
 
 - Highlight up to six pending pick cells in distinct WLED colors and clear each cell as it is picked.

@@ -69,6 +69,23 @@
             <span class="small text-body-secondary" id="label-scan-status" role="status"></span>
         </div>
         <div id="label-suggestions" class="alert alert-info d-none mt-3 mb-0" role="status"></div>
+        <div id="catalog-create-options" class="alert alert-light border {% if not request.POST.create_style and not request.POST.create_region %}d-none{% endif %} mt-3 mb-0">
+          <p class="small mb-2">Add an identified value to this cellar's catalog when saving:</p>
+          <div id="create-style-option" class="form-check {% if not request.POST.create_style %}d-none{% endif %} mb-2">
+            <input class="form-check-input" type="checkbox" id="create-style" name="create_style"
+                 {% if request.POST.create_style %}checked{% endif %}>
+                <label class="form-check-label" id="create-style-label" for="create-style">{% if request.POST.create_style %}Create style "{{ request.POST.create_style_name }}"{% endif %}</label>
+            <input type="hidden" id="create-style-name" name="create_style_name" value="{{ request.POST.create_style_name }}">
+          </div>
+            <div id="create-region-option" class="form-check {% if not request.POST.create_region %}d-none{% endif %}">
+            <input class="form-check-input" type="checkbox" id="create-region" name="create_region"
+                 {% if request.POST.create_region %}checked{% endif %}>
+                <label class="form-check-label" id="create-region-label" for="create-region">{% if request.POST.create_region %}Create region "{{ request.POST.create_region_country }}, {{ request.POST.create_region_state }}, {{ request.POST.create_region_region }}"{% endif %}</label>
+            <input type="hidden" id="create-region-country" name="create_region_country" value="{{ request.POST.create_region_country }}">
+            <input type="hidden" id="create-region-state" name="create_region_state" value="{{ request.POST.create_region_state }}">
+            <input type="hidden" id="create-region-name" name="create_region_region" value="{{ request.POST.create_region_region }}">
+          </div>
+        </div>
         <details id="label-text" class="d-none mt-3">
             <summary>Text read from label</summary>
             <pre class="small mt-2 mb-0 text-wrap" id="label-text-content"></pre>
@@ -144,7 +161,30 @@
     const suggestions = document.getElementById('label-suggestions');
     const labelText = document.getElementById('label-text');
     const labelTextContent = document.getElementById('label-text-content');
+    const catalogCreateOptions = document.getElementById('catalog-create-options');
+    const createStyleOption = document.getElementById('create-style-option');
+    const createStyleCheckbox = document.getElementById('create-style');
+    const createStyleName = document.getElementById('create-style-name');
+    const createRegionOption = document.getElementById('create-region-option');
+    const createRegionCheckbox = document.getElementById('create-region');
     const previewUrls = new WeakMap();
+
+    function clearCatalogCreateOptions() {
+      catalogCreateOptions.classList.add('d-none');
+      createStyleOption.classList.add('d-none');
+      createRegionOption.classList.add('d-none');
+      createStyleCheckbox.checked = false;
+      createRegionCheckbox.checked = false;
+      createStyleName.value = '';
+      document.getElementById('create-region-country').value = '';
+      document.getElementById('create-region-state').value = '';
+      document.getElementById('create-region-name').value = '';
+      document.getElementById('id_style').required = true;
+    }
+
+    createStyleCheckbox.addEventListener('change', () => {
+      document.getElementById('id_style').required = !createStyleCheckbox.checked;
+    });
 
     function updatePreview(input, preview, previewWrap) {
       if (previewUrls.has(preview)) URL.revokeObjectURL(previewUrls.get(preview));
@@ -158,6 +198,7 @@
       analyzeButton.disabled = !frontInput.files[0];
       suggestions.classList.add('d-none');
       labelText.classList.add('d-none');
+      clearCatalogCreateOptions();
     }
 
     frontInput.addEventListener('change', () => updatePreview(frontInput, frontPreview, frontPreviewWrap));
@@ -197,13 +238,41 @@
           }
         }
 
+        const identifiedStyle = typeof result.suggestions.style === 'string' ? result.suggestions.style.trim() : '';
+        const styleField = document.getElementById('id_style');
+        if (identifiedStyle && !result.fields.style && !styleField.value && identifiedStyle.length <= 200) {
+          createStyleName.value = identifiedStyle;
+          document.getElementById('create-style-label').textContent = `Create style "${identifiedStyle}"`;
+          createStyleOption.classList.remove('d-none');
+        }
+
+        const identifiedRegion = {
+          country: typeof result.suggestions.country === 'string' ? result.suggestions.country.trim() : '',
+          state: typeof result.suggestions.state === 'string' ? result.suggestions.state.trim() : '',
+          region: typeof result.suggestions.region === 'string' ? result.suggestions.region.trim() : '',
+        };
+        const regionField = document.getElementById('id_csr');
+        if (!result.fields.csr && !regionField.value && Object.values(identifiedRegion).every(Boolean)
+            && identifiedRegion.country.length <= 100 && identifiedRegion.state.length <= 100
+            && identifiedRegion.region.length <= 100) {
+          document.getElementById('create-region-country').value = identifiedRegion.country;
+          document.getElementById('create-region-state').value = identifiedRegion.state;
+          document.getElementById('create-region-name').value = identifiedRegion.region;
+          document.getElementById('create-region-label').textContent =
+            `Create region "${identifiedRegion.country}, ${identifiedRegion.state}, ${identifiedRegion.region}"`;
+          createRegionOption.classList.remove('d-none');
+        }
+        if (!createStyleOption.classList.contains('d-none') || !createRegionOption.classList.contains('d-none')) {
+          catalogCreateOptions.classList.remove('d-none');
+        }
+
         const reviewNotes = [];
         const confidenceNotes = Object.entries(result.confidence || {})
           .filter(([, value]) => typeof value === 'number')
           .map(([field, value]) => `${field.replaceAll('_', ' ')} ${Math.round(value * 100)}%`);
         if (confidenceNotes.length) reviewNotes.push(`Confidence: ${confidenceNotes.join(', ')}.`);
-        if (result.suggestions.style && !result.fields.style) reviewNotes.push(`Style suggestion: ${result.suggestions.style}. Select a matching style or leave the existing choice.`);
-        if (result.suggestions.region && !result.fields.csr) reviewNotes.push(`Region suggestion: ${[result.suggestions.region, result.suggestions.state, result.suggestions.country].filter(Boolean).join(', ')}. Select a matching region or leave it blank.`);
+        if (result.suggestions.style && !result.fields.style) reviewNotes.push(`Style suggestion: ${result.suggestions.style}. Select a matching style, choose the create option below, or leave it unset.`);
+        if (result.suggestions.region && !result.fields.csr) reviewNotes.push(`Region suggestion: ${[result.suggestions.region, result.suggestions.state, result.suggestions.country].filter(Boolean).join(', ')}. Select a matching region, choose the create option below when all parts are identified, or leave it blank.`);
         suggestions.textContent = reviewNotes.length
           ? `Review the extracted fields. ${reviewNotes.join(' ')}`
           : 'Review the extracted fields before saving. Values marked with low confidence may need correction.';

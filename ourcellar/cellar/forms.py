@@ -238,6 +238,9 @@ class Product_Form(forms.ModelForm):
         self._cellar = kwargs.pop('cellar',None)
         super().__init__(*args, **kwargs)
 
+        if self.data.get('create_style') == 'on':
+            self.fields['style'].required = False
+
         if self._cellar:
             if self.instance:
                 self.fields['csr'].queryset = models.CountryStateRegion.objects.filter(Q(active=True, cellar_id=self._cellar)|Q(active=True, cellar_id=None))
