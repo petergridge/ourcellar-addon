@@ -105,7 +105,7 @@ class Product(models.Model):
 
     cellar = models.ForeignKey(Cellar, on_delete=models.CASCADE, related_name='product_cellar')
     name   =  models.CharField(max_length=200)
-    year   =  models.DecimalField(default=2020, max_digits=4, decimal_places=0)
+    year   =  models.CharField(default='2020', max_length=10)
     style  = models.ForeignKey(Style, on_delete=models.CASCADE, related_name='product_style')
     vinyard = models.CharField(blank=True, max_length=200)
     csr = models.ForeignKey(CountryStateRegion, blank=True, null=True, on_delete=models.CASCADE, related_name='product_csr', verbose_name='Region')

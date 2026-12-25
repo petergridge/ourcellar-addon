@@ -2055,6 +2055,43 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertGreaterEqual(copied.pk, 100)
 		self.assertRedirects(response, f"/cellar/purchase/add/{copied.pk}/", fetch_redirect_response=False)
 
+	def test_product_accepts_nv_vintage_and_numeric_vintage(self):
+		owner = User.objects.create_user(username="nv-vintage-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		style = Style.objects.create(name="NV Style", cellar=cellar)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		response = self.client.post("/cellar/product/add/", {
+			"name": "Non Vintage Wine", "year": "NV", "cellar": cellar.pk,
+			"style": style.pk, "vinyard": "", "current_value": "10.00", "producer_url": "",
+		})
+		self.assertEqual(response.status_code, 302)
+		self.assertEqual(Product.objects.get(name="Non Vintage Wine").year, "NV")
+		numeric_response = self.client.post("/cellar/product/add/", {
+			"name": "Vintage Wine", "year": "2024", "cellar": cellar.pk,
+			"style": style.pk, "vinyard": "", "current_value": "10.00", "producer_url": "",
+		})
+		self.assertEqual(numeric_response.status_code, 302)
+		self.assertEqual(Product.objects.get(name="Vintage Wine").year, "2024")
+		invalid_response = self.client.post("/cellar/product/add/", {
+			"name": "Invalid Vintage Wine", "year": "1949", "cellar": cellar.pk,
+			"style": style.pk, "vinyard": "", "current_value": "10.00", "producer_url": "",
+		})
+		self.assertEqual(invalid_response.status_code, 200)
+		self.assertIn("year", invalid_response.context["form"].errors)
+
+	def test_copy_product_preserves_nv_vintage(self):
+		owner = User.objects.create_user(username="copy-nv-vintage-user")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		style = Style.objects.create(name="NV Copy Style", cellar=cellar)
+		product = Product.objects.create(pk=99, cellar=cellar, name="NV Copy Wine", year="NV", style=style)
+		self.client.force_login(owner)
+		response = self.client.get(f"/cellar/product/copy/{product.pk}")
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.context["form"].initial["year"], "NV")
+
 	def test_create_and_duplicate_product_with_multi_digit_ids(self):
 		owner = User.objects.create_user(username="create-multi-digit-user")
 		create_default_cellar_and_rack(owner)
@@ -2175,13 +2212,20 @@ class DefaultCellarBootstrapTests(TestCase):
 			"name": "Reserve Shiraz",
 			"vinyard": "Example Estate",
 			"producer_url": "https://example.com/wine",
-			"year": 2021,
+			"year": "2021",
 			"style": style.pk,
 			"csr": region.pk,
 		})
 		self.assertEqual(response.json()["confidence"], {"name": 0.96})
 		self.assertEqual(response.json()["raw_text"], "EXAMPLE ESTATE RESERVE SHIRAZ 2021")
 		analyze_label.assert_called_once_with(b"jpeg-data", "image/jpeg")
+		analyze_label.return_value = {"name": "NV Champagne", "year": "NV", "style": "Champagne", "raw_text": "NV"}
+		nv_response = self.client.post(
+			"/cellar/product/analyze-label/",
+			{"label_image": SimpleUploadedFile("nv.jpg", b"jpeg-data", content_type="image/jpeg")},
+		)
+		self.assertEqual(nv_response.status_code, 200)
+		self.assertEqual(nv_response.json()["fields"]["year"], "NV")
 		analyze_label.return_value = {"region": "Barossa Valley", "style": "Uncatalogued Style"}
 		partial_region = self.client.post(
 			"/cellar/product/analyze-label/",

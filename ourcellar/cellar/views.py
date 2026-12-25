@@ -980,12 +980,19 @@ def _matched_product_fields(extracted, cellar):
             fields[field_name] = value.strip()[:200]
 
     year = extracted.get('year')
-    try:
-        year = int(year)
-    except (TypeError, ValueError):
-        year = None
-    if year is not None and 1900 <= year <= 2100:
-        fields['year'] = year
+    if isinstance(year, str):
+        normalized_year = year.strip()
+        if normalized_year.upper().replace(' ', '') in {'NV', 'N/V', 'NO VINTAGE'}:
+            fields['year'] = 'NV'
+        else:
+            try:
+                numeric_year = int(normalized_year)
+            except (TypeError, ValueError):
+                numeric_year = None
+            if numeric_year is not None and 1950 <= numeric_year <= 2100:
+                fields['year'] = str(numeric_year)
+    elif isinstance(year, int) and 1950 <= year <= 2100:
+        fields['year'] = str(year)
 
     style_name = extracted.get('style')
     if isinstance(style_name, str) and style_name.strip():
@@ -1310,9 +1317,13 @@ class ProductCopyView(LoginRequiredMixin,UserPassesTestMixin,CreateView):
         # Get the object to copy from the URL parameter
         obj_to_copy = get_object_or_404(models.Product, pk=self.kwargs['pk'])
         # Create a dictionary of the object's fields and values
+        try:
+            copied_year = str(int(str(obj_to_copy.year).strip()) + 1)
+        except (TypeError, ValueError):
+            copied_year = obj_to_copy.year
         initial_data = {
             'name': obj_to_copy.name,
-            'year':obj_to_copy.year + 1,
+            'year': copied_year,
             'vinyard': obj_to_copy.vinyard,
             'csr': obj_to_copy.csr,
             'style': obj_to_copy.style,
@@ -2058,10 +2069,17 @@ def ProductCSVUpload(request):
         for row in reader:
             #update_or_create data.
             #force the cellar to the current selected cellar
+            vintage = str(row['year']).strip()
+            if vintage.upper().replace(' ', '') in {'NV', 'N/V', 'NO VINTAGE'}:
+                vintage = 'NV'
+            elif vintage.isdigit() and 1950 <= int(vintage) <= 2100:
+                vintage = str(int(vintage))
+            else:
+                vintage = ''
             obj, created = models.Product.objects.update_or_create(
                 cellar_id=request.session.get('cellar'),
                 name = row['name'], 
-                year = row['year'],
+                year = vintage,
                 defaults = {
                     'style_id': row['style_id'],
                     'vinyard': row['vinyard'],

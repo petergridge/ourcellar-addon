@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.30
+
+- Allow NV as a valid no-vintage label and preserve NV when copying or importing products.
+
 ## 1.1.29
 
 - Create cellar styles and complete regions from reviewed label scan suggestions.

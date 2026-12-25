@@ -12,6 +12,21 @@ from django.db.models import Count, Q
 from django.utils.safestring import mark_safe
 
 
+def normalize_vintage(value):
+    if value is None:
+        return None
+    text = str(value).strip()
+    if text.upper().replace(' ', '') in {'NV', 'N/V', 'NO VINTAGE'}:
+        return 'NV'
+    try:
+        year = int(text)
+    except (TypeError, ValueError):
+        return None
+    if 1950 <= year <= 2100:
+        return str(year)
+    return None
+
+
 class DateInput(forms.DateInput):
     input_type = 'date'
 
@@ -209,7 +224,14 @@ class Product_Form(forms.ModelForm):
 
 #    stock = forms.IntegerField(min_value=0, max_value=100,initial=0,widget=forms.NumberInput(attrs={"class":"p-1 form-control"}))
     current_value = forms.DecimalField(min_value=0, max_value=1000,decimal_places=2,initial=0,widget=forms.NumberInput(attrs={"class":"p-1 form-control"}))
-    year = forms.DecimalField(min_value=1950, max_value=2100,decimal_places=0,initial=2020,widget=forms.NumberInput(attrs={"class":"p-1 form-control"}))
+    year = forms.CharField(max_length=10,initial='2020',widget=forms.TextInput(attrs={"class":"p-1 form-control","placeholder":"Year or NV"}))
+
+    def clean_year(self):
+        value = self.cleaned_data['year'].strip()
+        normalized = normalize_vintage(value)
+        if normalized is None:
+            raise forms.ValidationError('Enter a year from 1950 to 2100, or NV for no vintage.')
+        return normalized
    # producer_url = forms.CharField(help_text='producer.com.au',widget=forms.TextInput(attrs={"class":"p-1 form-control"}))
 
     class Meta:
@@ -255,7 +277,14 @@ class Product_Form(forms.ModelForm):
 class Product_Update_Form(forms.ModelForm):
 
     current_value = forms.DecimalField(min_value=0, max_value=1000,decimal_places=2,initial=0,widget=forms.NumberInput(attrs={"class":"p-1 form-control"}))
-    year = forms.DecimalField(min_value=1950, max_value=2100,decimal_places=0,initial=2020,widget=forms.NumberInput(attrs={"class":"p-1 form-control"}))
+    year = forms.CharField(max_length=10,initial='2020',widget=forms.TextInput(attrs={"class":"p-1 form-control","placeholder":"Year or NV"}))
+
+    def clean_year(self):
+        value = self.cleaned_data['year'].strip()
+        normalized = normalize_vintage(value)
+        if normalized is None:
+            raise forms.ValidationError('Enter a year from 1950 to 2100, or NV for no vintage.')
+        return normalized
 
     class Meta:
         model = models.Product
