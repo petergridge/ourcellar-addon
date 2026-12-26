@@ -4,6 +4,15 @@ from urllib import error, parse, request
 from django.conf import settings
 
 
+RESEARCH_FIELDS = {
+    'cellaring': ('drinking_window', 'cellaring_notes'),
+    'sensory': ('sensory_notes',),
+    'serving': ('serving_notes',),
+    'ratings': ('ratings_notes',),
+    'pricing': ('pricing_notes',),
+}
+
+
 class WineResearchError(Exception):
     pass
 
@@ -13,7 +22,26 @@ class _RejectRedirect(request.HTTPRedirectHandler):
         return None
 
 
+def valid_bottle_volume(value):
+    return bool(value and len(value) <= 5 and value.isascii() and value.isdigit() and 1 <= int(value) <= 30000)
+
+
 def find_wine_details(identity):
+    categories = identity.get('categories', ['cellaring'])
+    if not isinstance(categories, (list, tuple)) or not categories or any(category not in RESEARCH_FIELDS for category in categories):
+        raise WineResearchError('Select at least one valid research category.')
+    volume = str(identity.get('bottle_volume_ml', '')).strip()
+    if 'pricing' in categories and not valid_bottle_volume(volume):
+        raise WineResearchError('Enter the bottle size in millilitres to research prices.')
+    fields = [field for category in categories for field in RESEARCH_FIELDS[category]]
+    properties = {
+        'match_status': {'type': 'string', 'enum': ['confirmed', 'likely', 'uncertain', 'not_found']},
+        'matched_name': {'type': 'string'},
+        'matched_vintage': {'type': 'string'},
+        **{field: {'type': 'string'} for field in fields},
+    }
+    if 'pricing' in categories:
+        properties['matched_bottle_volume_ml'] = {'type': 'string'}
     api_key = getattr(settings, 'VISION_API_KEY', '').strip()
     api_url = getattr(settings, 'VISION_API_URL', '').strip()
     model = getattr(settings, 'RESEARCH_MODEL', '').strip()
@@ -40,28 +68,29 @@ def find_wine_details(identity):
                 'schema': {
                     'type': 'object',
                     'additionalProperties': False,
-                    'properties': {
-                        'match_status': {'type': 'string', 'enum': ['confirmed', 'likely', 'uncertain', 'not_found']},
-                        'matched_name': {'type': 'string'},
-                        'matched_vintage': {'type': 'string'},
-                        'drinking_window': {'type': 'string'},
-                        'cellaring_notes': {'type': 'string'},
-                    },
-                    'required': ['match_status', 'matched_name', 'matched_vintage', 'drinking_window', 'cellaring_notes'],
+                    'properties': properties,
+                    'required': list(properties),
                 },
             }
         },
         'instructions': (
             'Search for the exact named wine and vintage. Do not infer a match or substitute '
             'a different vintage. If the match is uncertain or not found, say so and leave '
-            'drinking_window and cellaring_notes empty. Return sourced, concise values. '
+            'all detail fields empty. Return only sourced, concise values for the requested categories. '
+            'Sensory notes describe aromas and flavours; serving notes cover temperature, decanting and food. '
+            'Ratings must identify the critic, score and vintage. Prices must identify currency, '
+            'retailer, date, exact vintage and bottle size. Never estimate ratings or prices. '
+            'For prices, matched_bottle_volume_ml must be the evidenced bottle size in millilitres; '
+            'leave pricing_notes and matched_bottle_volume_ml empty if the size is unknown. '
             'Do not rely on Vivino or other user-rating aggregators as the sole source.'
         ),
         'input': (
             f"Producer/vineyard: {identity.get('vinyard', '')}\n"
             f"Wine name: {identity.get('name', '')}\n"
             f"Vintage: {identity.get('year', '')}\n"
-            f"Region: {identity.get('region', '')}"
+            f"Region: {identity.get('region', '')}\n"
+            f"Research categories: {', '.join(categories)}\n"
+            f"Bottle size (ml): {volume}"
         ),
     }
     provider_request = request.Request(
@@ -122,14 +151,20 @@ def find_wine_details(identity):
                 seen_urls.add(citation['url'])
                 unique_citations.append(citation)
 
-        return {
-            'match_status': parsed_json.get('match_status', 'uncertain'),
+        match_status = parsed_json.get('match_status', 'uncertain')
+        matched_vintage = str(parsed_json.get('matched_vintage') or '')[:10]
+        valid_match = match_status in ('confirmed', 'likely') and matched_vintage.casefold() == str(identity.get('year', '')).strip().casefold()
+        result = {
+            'match_status': match_status,
             'matched_name': str(parsed_json.get('matched_name') or '')[:200],
-            'matched_vintage': str(parsed_json.get('matched_vintage') or '')[:10],
-            'drinking_window': str(parsed_json.get('drinking_window') or '')[:200],
-            'cellaring_notes': str(parsed_json.get('cellaring_notes') or '')[:2000],
+            'matched_vintage': matched_vintage,
             'citations': unique_citations[:10],
         }
+        for field in fields:
+            returned_volume = str(parsed_json.get('matched_bottle_volume_ml') or '').strip()
+            valid_field = valid_match and (field != 'pricing_notes' or (valid_bottle_volume(returned_volume) and int(returned_volume) == int(volume)))
+            result[field] = str(parsed_json.get(field) or '')[:200 if field == 'drinking_window' else 2000] if valid_field else ''
+        return result
     except WineResearchError:
         raise
     except (KeyError, TypeError, AttributeError, ValueError) as exc:

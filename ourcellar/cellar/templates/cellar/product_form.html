@@ -101,6 +101,20 @@
                 <i class="bi bi-search me-1" aria-hidden="true"></i>Find wine details
             </button>
         </div>
+        <fieldset class="mb-3">
+          <legend class="fs-6">Research categories</legend>
+          <div class="d-flex flex-wrap gap-3">
+            <label class="form-check"><input class="form-check-input" type="checkbox" name="research_category" value="cellaring" checked> Cellaring</label>
+            <label class="form-check"><input class="form-check-input" type="checkbox" name="research_category" value="sensory"> Sensory</label>
+            <label class="form-check"><input class="form-check-input" type="checkbox" name="research_category" value="serving"> Serving</label>
+            <label class="form-check"><input class="form-check-input" type="checkbox" name="research_category" value="ratings"> Ratings</label>
+            <label class="form-check"><input class="form-check-input" type="checkbox" name="research_category" value="pricing"> Pricing</label>
+          </div>
+        </fieldset>
+        <div id="research-volume-wrap" class="mb-3 d-none">
+          <label for="research-volume" class="form-label">Bottle size (ml)</label>
+          <input id="research-volume" class="form-control" type="number" min="1" max="30000" step="1" inputmode="numeric" style="max-width: 12rem;">
+        </div>
         <span class="small text-body-secondary" id="wine-details-status" role="status"></span>
         <div id="wine-details-review" class="d-none mt-3">
             <div id="wine-details-match" class="small text-body-secondary mb-2"></div>
@@ -108,6 +122,10 @@
             <div class="d-flex flex-wrap gap-2">
                 <button class="btn btn-outline-secondary btn-sm" type="button" data-wine-field="drinking_window">Apply drinking window</button>
                 <button class="btn btn-outline-secondary btn-sm" type="button" data-wine-field="cellaring_notes">Apply cellaring notes</button>
+                <button class="btn btn-outline-secondary btn-sm" type="button" data-wine-field="sensory_notes">Apply sensory notes</button>
+                <button class="btn btn-outline-secondary btn-sm" type="button" data-wine-field="serving_notes">Apply serving notes</button>
+                <button class="btn btn-outline-secondary btn-sm" type="button" data-wine-field="ratings_notes">Apply ratings</button>
+                <button class="btn btn-outline-secondary btn-sm" type="button" data-wine-field="pricing_notes">Apply pricing</button>
             </div>
         </div>
     </section>
@@ -153,7 +171,23 @@
     const wineReview = document.getElementById('wine-details-review');
     const wineMatch = document.getElementById('wine-details-match');
     const wineResult = document.getElementById('wine-details-result');
+    const categoryInputs = Array.from(document.querySelectorAll('[name="research_category"]'));
+    const wineVolume = document.getElementById('research-volume');
+    const fieldLabels = {
+      drinking_window: 'Drinking window', cellaring_notes: 'Cellaring', sensory_notes: 'Sensory',
+      serving_notes: 'Serving', ratings_notes: 'Ratings', pricing_notes: 'Pricing',
+    };
     let wineSource = '';
+    let wineDetails = null;
+    let researchedIdentity = '';
+
+    function selectedCategories() {
+      return categoryInputs.filter(input => input.checked).map(input => input.value);
+    }
+
+    categoryInputs.forEach(input => input.addEventListener('change', () => {
+      document.getElementById('research-volume-wrap').classList.toggle('d-none', !selectedCategories().includes('pricing'));
+    }));
 
     function wineIdentity() {
       const region = document.getElementById('id_csr');
@@ -162,6 +196,8 @@
         vinyard: document.getElementById('id_vinyard').value.trim(),
         year: document.getElementById('id_year').value.trim(),
         region: region && region.selectedOptions.length ? region.selectedOptions[0].textContent.trim() : '',
+        bottle_volume_ml: selectedCategories().includes('pricing') ? wineVolume.value.trim() : '',
+        categories: selectedCategories(),
       };
     }
 
@@ -171,31 +207,49 @@
         wineStatus.textContent = 'Enter the wine name and vintage or NV before searching.';
         return;
       }
+      if (!identity.categories.length) {
+        wineStatus.textContent = 'Select at least one research category.';
+        return;
+      }
+      if (identity.categories.includes('pricing') && (!wineVolume.validity.valid || !identity.bottle_volume_ml)) {
+        wineStatus.textContent = 'Enter a bottle size from 1 to 30000 ml for pricing.';
+        return;
+      }
       wineSearchButton.disabled = true;
       wineReview.classList.add('d-none');
+      wineDetails = null;
       wineStatus.textContent = 'Searching OpenAI sources...';
       try {
+        const body = new URLSearchParams();
+        for (const [key, value] of Object.entries(identity)) {
+          if (Array.isArray(value)) value.forEach(item => body.append(key, item));
+          else body.append(key, value);
+        }
         const response = await fetch('{% url "cellar:product-wine-research" %}', {
           method: 'POST',
           credentials: 'same-origin',
           headers: {'X-CSRFToken': getCookie('csrftoken')},
-          body: new URLSearchParams(identity),
+          body,
         });
         const result = await response.json();
         if (!response.ok || result.status !== 'OK') throw new Error(result.message || 'Wine search failed.');
+        if (JSON.stringify(identity) !== JSON.stringify(wineIdentity())) throw new Error('Wine details changed during the search. Search again.');
 
+        wineDetails = result;
+        researchedIdentity = JSON.stringify(identity);
         wineMatch.textContent = `Match: ${result.match_status}. ${result.matched_name || 'No matched wine'} ${result.matched_vintage || ''}`.trim();
         wineResult.replaceChildren();
-        if (result.drinking_window) {
-          wineResult.append(document.createTextNode(`Drinking window: ${result.drinking_window}\n\n`));
+        for (const [field, label] of Object.entries(fieldLabels)) {
+          if (result[field]) wineResult.append(document.createTextNode(`${label}: ${result[field]}\n\n`));
         }
-        if (result.cellaring_notes) {
-          wineResult.append(document.createTextNode(`Cellaring: ${result.cellaring_notes}\n\n`));
-        }
-        if (!result.drinking_window && !result.cellaring_notes) {
+        if (!Object.keys(fieldLabels).some(field => result[field])) {
           wineResult.append(document.createTextNode('No sourced details were confirmed for this wine and vintage.'));
         }
-        wineSource = `OpenAI web research; verify at retrieval.\n` +
+        document.querySelectorAll('[data-wine-field]').forEach(button => {
+          button.disabled = !result[button.dataset.wineField];
+        });
+        wineResult.append(document.createTextNode('\nSearch sources (check each claim):\n'));
+        wineSource = `OpenAI web research, ${new Date().toISOString().slice(0, 10)}; verify each claim against the sources.\n` +
           (result.citations || []).map(citation => `${citation.title}: ${citation.url}`).join('\n');
         for (const citation of result.citations || []) {
           const link = document.createElement('a');
@@ -219,15 +273,11 @@
       button.addEventListener('click', () => {
         const field = document.getElementById(`id_${button.dataset.wineField}`);
         const source = document.getElementById(`id_${button.dataset.wineField}_source`);
-        const resultText = wineResult.textContent;
-        let value = '';
-        if (button.dataset.wineField === 'drinking_window') {
-          const match = resultText.match(/Drinking window:\s*(.+?)(?:\n\n|$)/);
-          value = match ? match[1].trim() : '';
-        } else {
-          const match = resultText.match(/Cellaring:\s*(.+?)(?:\n\n|$)/);
-          value = match ? match[1].trim() : '';
+        if (JSON.stringify(wineIdentity()) !== researchedIdentity) {
+          wineStatus.textContent = 'Wine details or categories changed. Search again before applying.';
+          return;
         }
+        const value = wineDetails && wineDetails[button.dataset.wineField];
         if (!value) {
           wineStatus.textContent = 'No detail is available for this field.';
           return;

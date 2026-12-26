@@ -60,12 +60,16 @@ field before saving. AI is helpful, but it has not tasted the wine and may still
 mistake a decorative word for the actual product name.
 
 After label review, **Find wine details** is available as an optional OpenAI web
-search. It sends only the reviewed wine name, vintage, vineyard/producer and
-region. It may incur provider charges and can return uncertain or incorrect
-information. The result shows the matched identity, sourced drinking window,
-cellaring notes and citations. Nothing is saved until you explicitly apply a
-detail and save the product. Existing values are replaced only after a
-confirmation prompt.
+search. Select cellaring, sensory, serving, ratings, or pricing. It sends the
+reviewed wine name, vintage, vineyard/producer, region and selected categories;
+pricing also requires a bottle size in millilitres. Searches may incur provider
+charges and can return uncertain or incorrect information. The result includes
+the matched identity, requested notes and search citations. Citations show which
+sources were returned, but do not independently verify every claim. Review the
+vintage, bottle size, prices and sources before applying any result. Nothing is
+saved until you explicitly apply a detail and save the product. Existing values
+are replaced only after a confirmation prompt. Research does not update the
+product's current value automatically.
 
 When a scan identifies a style or a complete country, state, and region that
 are not in the catalog, the form offers an unchecked **Create** option for the

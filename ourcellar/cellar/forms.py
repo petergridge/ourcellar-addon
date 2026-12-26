@@ -248,6 +248,10 @@ class Product_Form(forms.ModelForm):
             'drinking_window_source',
             'cellaring_notes',
             'cellaring_notes_source',
+            'sensory_notes', 'sensory_notes_source',
+            'serving_notes', 'serving_notes_source',
+            'ratings_notes', 'ratings_notes_source',
+            'pricing_notes', 'pricing_notes_source',
             'cellar',
         ]
         widgets = {
@@ -259,6 +263,10 @@ class Product_Form(forms.ModelForm):
             'drinking_window_source': forms.Textarea(attrs={"class":"p-1 form-control", "rows": 2}),
             'cellaring_notes': forms.Textarea(attrs={"class":"p-1 form-control", "rows": 3}),
             'cellaring_notes_source': forms.Textarea(attrs={"class":"p-1 form-control", "rows": 2}),
+            **{field: forms.Textarea(attrs={"class":"p-1 form-control", "rows": 2}) for field in (
+                'sensory_notes', 'sensory_notes_source', 'serving_notes', 'serving_notes_source',
+                'ratings_notes', 'ratings_notes_source', 'pricing_notes', 'pricing_notes_source',
+            )},
             'current_value': forms.TextInput(attrs={"class":"p-1 form-control"}),
             'style': forms.Select(attrs={"class":"p-1 form-select"}),
             'csr': CSRWidget(attrs={"class":"p-1 form-control"}),
@@ -308,6 +316,10 @@ class Product_Update_Form(forms.ModelForm):
             'drinking_window_source',
             'cellaring_notes',
             'cellaring_notes_source',
+            'sensory_notes', 'sensory_notes_source',
+            'serving_notes', 'serving_notes_source',
+            'ratings_notes', 'ratings_notes_source',
+            'pricing_notes', 'pricing_notes_source',
             'cellar',
         ]
         widgets = {
@@ -319,6 +331,10 @@ class Product_Update_Form(forms.ModelForm):
             'drinking_window_source': forms.Textarea(attrs={"class":"p-1 form-control", "rows": 2}),
             'cellaring_notes': forms.Textarea(attrs={"class":"p-1 form-control", "rows": 3}),
             'cellaring_notes_source': forms.Textarea(attrs={"class":"p-1 form-control", "rows": 2}),
+            **{field: forms.Textarea(attrs={"class":"p-1 form-control", "rows": 2}) for field in (
+                'sensory_notes', 'sensory_notes_source', 'serving_notes', 'serving_notes_source',
+                'ratings_notes', 'ratings_notes_source', 'pricing_notes', 'pricing_notes_source',
+            )},
             'current_value': forms.TextInput(attrs={"class":"p-1 form-control"}),
             'style': forms.Select(attrs={"class":"p-1 form-select"}),
             'csr': CSRWidget(attrs={"class":"p-1 form-control",'placeholder': 'Select Country, State, Region'}),

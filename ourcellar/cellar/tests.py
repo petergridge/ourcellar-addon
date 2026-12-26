@@ -186,11 +186,62 @@ class WineResearchTests(TestCase):
 				payload = json.loads(provider_request.data)
 				self.assertEqual(payload["model"], expected_model)
 
+	def test_selected_categories_and_matching_guards(self):
+		identity = {"name": "Wine", "year": "2020", "categories": ["sensory", "pricing"], "bottle_volume_ml": "750"}
+		result = {"match_status": "confirmed", "matched_name": "Wine", "matched_vintage": "2020", "matched_bottle_volume_ml": "750", "sensory_notes": "Cherry", "pricing_notes": "$20"}
+		provider_response = MagicMock()
+		with patch("cellar.wine_research.request.build_opener") as opener:
+			opener.return_value.open.return_value = provider_response
+			for vintage, volume, expected_sensory, expected_price in (("2020", "750", "Cherry", "$20"), ("2019", "750", "", ""), ("2020", "1500", "Cherry", "")):
+				with self.subTest(vintage=vintage, volume=volume):
+					result.update(matched_vintage=vintage, matched_bottle_volume_ml=volume)
+					provider_response.__enter__.return_value.read.return_value = json.dumps({"status": "completed", "output": [
+						{"type": "web_search_call", "status": "completed"},
+						{"type": "message", "content": [{"type": "output_text", "text": json.dumps(result), "annotations": [{"type": "url_citation", "url": "https://example.com/wine", "title": "Source"}]}]},
+					]}).encode()
+					response = find_wine_details(identity)
+					self.assertEqual(response["sensory_notes"], expected_sensory)
+					self.assertEqual(response["pricing_notes"], expected_price)
+			payload = json.loads(opener.return_value.open.call_args.args[0].data)
+			schema = payload["text"]["format"]["schema"]["properties"]
+			self.assertIn("sensory_notes", schema)
+			self.assertIn("pricing_notes", schema)
+			self.assertNotIn("serving_notes", schema)
+
+	def test_pricing_requires_bottle_size(self):
+		with self.assertRaises(WineResearchError):
+			find_wine_details({"name": "Wine", "year": "2020", "categories": ["pricing"]})
+
 	def test_search_requires_name_and_vintage(self):
 		with patch("cellar.views.find_wine_details") as search:
 			response = self.client.post("/cellar/product/find-wine-details/", {"name": "Wine only"})
 		self.assertEqual(response.status_code, 400)
 		search.assert_not_called()
+
+	def test_search_validates_and_forwards_categories(self):
+		with patch("cellar.views.find_wine_details", return_value={}) as search:
+			response = self.client.post("/cellar/product/find-wine-details/", {
+				"name": "Wine", "year": "2020", "categories": ["sensory", "pricing"], "bottle_volume_ml": "750",
+			})
+			self.assertEqual(response.status_code, 200)
+			self.assertEqual(search.call_args.args[0]["categories"], ["sensory", "pricing"])
+			self.assertEqual(search.call_args.args[0]["bottle_volume_ml"], "750")
+			search.reset_mock()
+			for data in ({"categories": ["unknown"]}, {"categories": ["pricing"]}, {"categories": ["pricing"], "bottle_volume_ml": "0"}):
+				with self.subTest(data=data):
+					response = self.client.post("/cellar/product/find-wine-details/", {"name": "Wine", "year": "2020", **data})
+					self.assertEqual(response.status_code, 400)
+			search.assert_not_called()
+
+	def test_product_form_renders_research_categories_and_fields(self):
+		response = self.client.get("/cellar/product/add/")
+		self.assertEqual(response.status_code, 200)
+		for category in ("cellaring", "sensory", "serving", "ratings", "pricing"):
+			self.assertContains(response, f'value="{category}"')
+		for field in ("sensory_notes", "serving_notes", "ratings_notes", "pricing_notes"):
+			self.assertContains(response, f'id="id_{field}"')
+			self.assertContains(response, f'data-wine-field="{field}"')
+		self.assertContains(response, 'id="research-volume"')
 
 	def test_product_form_persists_applied_details_and_sources(self):
 		response = self.client.post("/cellar/product/add/", {
@@ -199,11 +250,20 @@ class WineResearchTests(TestCase):
 			"producer_url": "", "drinking_window": "2025-2035",
 			"drinking_window_source": "https://example.com/window",
 			"cellaring_notes": "Store cool", "cellaring_notes_source": "https://example.com/storage",
+			"sensory_notes": "Cherry", "sensory_notes_source": "https://example.com/sensory",
+			"serving_notes": "Serve cool", "serving_notes_source": "https://example.com/serving",
+			"ratings_notes": "Critic: 90 points", "ratings_notes_source": "https://example.com/rating",
+			"pricing_notes": "750 ml: $20", "pricing_notes_source": "https://example.com/price",
 		})
 		self.assertEqual(response.status_code, 302)
 		product = Product.objects.get(name="Sourced Wine")
 		self.assertEqual(product.drinking_window, "2025-2035")
 		self.assertIn("example.com/storage", product.cellaring_notes_source)
+		self.assertEqual(product.sensory_notes, "Cherry")
+		self.assertEqual(product.serving_notes, "Serve cool")
+		self.assertEqual(product.ratings_notes, "Critic: 90 points")
+		self.assertEqual(product.pricing_notes, "750 ml: $20")
+		self.assertIn("example.com/price", product.pricing_notes_source)
 
 
 class VisionClientTests(SimpleTestCase):

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.33
+
+- Research selected cellaring, sensory, serving, ratings, and pricing details with sources for review before saving.
+- Require a bottle size for pricing research and check returned vintages and bottle sizes.
+
 ## 1.1.32
 
 - Configure separate models for label scanning and optional wine research.

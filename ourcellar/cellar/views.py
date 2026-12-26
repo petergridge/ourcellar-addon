@@ -31,7 +31,7 @@ import cellar.models as models
 import cellar.filters as filters
 import cellar.tables as tables
 import cellar.forms as forms
-from cellar.wine_research import WineResearchError, find_wine_details
+from cellar.wine_research import RESEARCH_FIELDS, WineResearchError, find_wine_details, valid_bottle_volume
 from cellar.vision import (
     MAX_IMAGE_BYTES,
     SUPPORTED_IMAGE_TYPES,
@@ -1123,6 +1123,15 @@ def ProductWineResearchView(request):
         return JsonResponse({'status': 'ERROR', 'message': 'Enter the wine name before searching.'}, status=400)
     if not identity['year']:
         return JsonResponse({'status': 'ERROR', 'message': 'Enter the vintage or NV before searching.'}, status=400)
+
+    categories = request.POST.getlist('categories') if 'categories' in request.POST else ['cellaring']
+    if not categories or len(categories) != len(set(categories)) or any(category not in RESEARCH_FIELDS for category in categories):
+        return JsonResponse({'status': 'ERROR', 'message': 'Select at least one valid research category.'}, status=400)
+    volume = request.POST.get('bottle_volume_ml', '').strip()
+    if 'pricing' in categories and not valid_bottle_volume(volume):
+        return JsonResponse({'status': 'ERROR', 'message': 'Enter the bottle size in millilitres to research prices.'}, status=400)
+    identity['categories'] = categories
+    identity['bottle_volume_ml'] = volume if 'pricing' in categories else ''
 
     try:
         result = find_wine_details(identity)
