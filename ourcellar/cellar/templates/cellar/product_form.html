@@ -63,7 +63,11 @@
             <label class="form-check-label" for="save-label-images">Save label images with this product</label>
         </div>
         <div class="page-actions">
-            <button class="btn btn-primary btn-sm" id="analyze-label" type="button" disabled>
+                <button class="btn btn-primary btn-sm" id="analyze-label" type="button"
+                  data-product-id="{{ form.instance.pk|default:'' }}"
+                  data-saved-front="{% if label_images.front %}true{% else %}false{% endif %}"
+                  data-saved-back="{% if label_images.back %}true{% else %}false{% endif %}"
+                  {% if not label_images.front and not label_images.back %}disabled{% endif %}>
                 <i class="bi bi-stars me-1" aria-hidden="true"></i>Read label
             </button>
             <span class="small text-body-secondary" id="label-scan-status" role="status"></span>
@@ -173,6 +177,13 @@
     const wineResult = document.getElementById('wine-details-result');
     const categoryInputs = Array.from(document.querySelectorAll('[name="research_category"]'));
     const wineVolume = document.getElementById('research-volume');
+    const productVolume = document.getElementById('id_bottle_volume_ml');
+    let previousProductVolume = productVolume.value;
+    wineVolume.value = previousProductVolume;
+    productVolume.addEventListener('change', () => {
+      if (!wineVolume.value || wineVolume.value === previousProductVolume) wineVolume.value = productVolume.value;
+      previousProductVolume = productVolume.value;
+    });
     const fieldLabels = {
       drinking_window: 'Drinking window', cellaring_notes: 'Cellaring', sensory_notes: 'Sensory',
       serving_notes: 'Serving', ratings_notes: 'Ratings', pricing_notes: 'Pricing',
@@ -331,6 +342,12 @@
     const createRegionOption = document.getElementById('create-region-option');
     const createRegionCheckbox = document.getElementById('create-region');
     const previewUrls = new WeakMap();
+    const savedFront = analyzeButton.dataset.savedFront === 'true';
+    const savedBack = analyzeButton.dataset.savedBack === 'true';
+
+    function hasLabelImage() {
+      return Boolean(frontInput.files[0] || backInput.files[0] || savedFront || savedBack);
+    }
 
     function clearCatalogCreateOptions() {
       catalogCreateOptions.classList.add('d-none');
@@ -358,7 +375,7 @@
         previewUrls.set(preview, previewUrl);
         preview.src = previewUrl;
       }
-      analyzeButton.disabled = !frontInput.files[0];
+      analyzeButton.disabled = !hasLabelImage();
       suggestions.classList.add('d-none');
       labelText.classList.add('d-none');
       clearCatalogCreateOptions();
@@ -369,14 +386,15 @@
 
     analyzeButton.addEventListener('click', async function () {
       const frontImage = frontInput.files[0];
-      if (!frontImage) return;
+      if (!hasLabelImage()) return;
       analyzeButton.disabled = true;
       scanStatus.textContent = 'Reading label...';
       suggestions.classList.add('d-none');
 
       const data = new FormData();
       try {
-        data.append('front_label_image', await prepareLabelImage(frontImage));
+        if (analyzeButton.dataset.productId) data.append('product_id', analyzeButton.dataset.productId);
+        if (frontImage) data.append('front_label_image', await prepareLabelImage(frontImage));
         const backImage = backInput.files[0];
         if (backImage) data.append('back_label_image', await prepareLabelImage(backImage));
         const response = await fetch('{% url "cellar:product-label-analyze" %}', {
@@ -453,7 +471,7 @@
         scanStatus.textContent = error.message;
         showToast(error.message, 'danger');
       } finally {
-        analyzeButton.disabled = false;
+        analyzeButton.disabled = !hasLabelImage();
       }
     });
   }

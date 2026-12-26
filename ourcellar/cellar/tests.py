@@ -246,6 +246,7 @@ class WineResearchTests(TestCase):
 	def test_product_form_persists_applied_details_and_sources(self):
 		response = self.client.post("/cellar/product/add/", {
 			"name": "Sourced Wine", "year": "2020", "cellar": self.cellar.pk,
+			"bottle_volume_ml": "750",
 			"vinyard": "Producer", "style": self.style.pk, "csr": "", "current_value": "0",
 			"producer_url": "", "drinking_window": "2025-2035",
 			"drinking_window_source": "https://example.com/window",
@@ -258,6 +259,7 @@ class WineResearchTests(TestCase):
 		self.assertEqual(response.status_code, 302)
 		product = Product.objects.get(name="Sourced Wine")
 		self.assertEqual(product.drinking_window, "2025-2035")
+		self.assertEqual(product.bottle_volume_ml, 750)
 		self.assertIn("example.com/storage", product.cellaring_notes_source)
 		self.assertEqual(product.sensory_notes, "Cherry")
 		self.assertEqual(product.serving_notes, "Serve cool")
@@ -288,6 +290,7 @@ class VisionClientTests(SimpleTestCase):
 		payload = json.loads(provider_request.data)
 		self.assertEqual(result["name"], "Label Wine")
 		self.assertEqual(payload["model"], "test-model")
+		self.assertIn("bottle_volume_ml", payload["messages"][0]["content"][0]["text"])
 		self.assertEqual(payload["response_format"], {"type": "json_object"})
 		self.assertEqual(
 			payload["messages"][0]["content"][1]["image_url"]["url"],
@@ -2215,11 +2218,12 @@ class DefaultCellarBootstrapTests(TestCase):
 		create_default_cellar_and_rack(owner)
 		cellar = Cellar.objects.get(owner=owner)
 		style = Style.objects.create(name="NV Copy Style", cellar=cellar)
-		product = Product.objects.create(pk=99, cellar=cellar, name="NV Copy Wine", year="NV", style=style)
+		product = Product.objects.create(pk=99, cellar=cellar, name="NV Copy Wine", year="NV", style=style, bottle_volume_ml=750)
 		self.client.force_login(owner)
 		response = self.client.get(f"/cellar/product/copy/{product.pk}")
 		self.assertEqual(response.status_code, 200)
 		self.assertEqual(response.context["form"].initial["year"], "NV")
+		self.assertEqual(response.context["form"].initial["bottle_volume_ml"], 750)
 
 	def test_create_and_duplicate_product_with_multi_digit_ids(self):
 		owner = User.objects.create_user(username="create-multi-digit-user")
@@ -2323,6 +2327,7 @@ class DefaultCellarBootstrapTests(TestCase):
 		analyze_label.return_value = {
 			"name": "Reserve Shiraz",
 			"year": 2021,
+			"bottle_volume_ml": 750,
 			"vinyard": "Example Estate",
 			"country": "Australia",
 			"state": "South Australia",
@@ -2342,12 +2347,20 @@ class DefaultCellarBootstrapTests(TestCase):
 			"vinyard": "Example Estate",
 			"producer_url": "https://example.com/wine",
 			"year": "2021",
+			"bottle_volume_ml": 750,
 			"style": style.pk,
 			"csr": region.pk,
 		})
 		self.assertEqual(response.json()["confidence"], {"name": 0.96})
 		self.assertEqual(response.json()["raw_text"], "EXAMPLE ESTATE RESERVE SHIRAZ 2021")
 		analyze_label.assert_called_once_with(b"jpeg-data", "image/jpeg")
+		for invalid_volume in (None, True, 0, 30001, "750 ml", 1.5):
+			with self.subTest(invalid_volume=invalid_volume):
+				analyze_label.return_value = {"bottle_volume_ml": invalid_volume}
+				invalid_response = self.client.post("/cellar/product/analyze-label/", {
+					"label_image": SimpleUploadedFile("label.jpg", b"jpeg-data", content_type="image/jpeg"),
+				})
+				self.assertNotIn("bottle_volume_ml", invalid_response.json()["fields"])
 		analyze_label.return_value = {"name": "NV Champagne", "year": "NV", "style": "Champagne", "raw_text": "NV"}
 		nv_response = self.client.post(
 			"/cellar/product/analyze-label/",
@@ -2362,6 +2375,50 @@ class DefaultCellarBootstrapTests(TestCase):
 		)
 		self.assertNotIn("csr", partial_region.json()["fields"])
 		self.assertEqual(partial_region.json()["suggestions"]["region"], "Barossa Valley")
+
+	@override_settings(VISION_API_KEY="test-key", VISION_API_URL="https://vision.example", VISION_MODEL="vision-model")
+	@patch("cellar.views.extract_product_from_image")
+	def test_label_analysis_reuses_authorized_saved_images(self, analyze_label):
+		with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+			owner = User.objects.create_user(username="saved-label-scan-user")
+			create_default_cellar_and_rack(owner)
+			cellar = Cellar.objects.get(owner=owner)
+			style = Style.objects.create(name="Saved Scan Style", cellar=cellar)
+			product = Product.objects.create(cellar=cellar, name="Saved Scan Wine", style=style)
+			front = ProductLabelImage.objects.create(product=product, side="front")
+			front.image.save("front.jpg", SimpleUploadedFile("front.jpg", b"saved-front"))
+			back = ProductLabelImage.objects.create(product=product, side="back")
+			back.image.save("back.png", SimpleUploadedFile("back.png", b"saved-back"))
+			analyze_label.return_value = {"bottle_volume_ml": 750}
+			self.client.force_login(owner)
+			self.client.get("/cellar/r")
+			page = self.client.get(f"/cellar/product/{product.pk}/")
+			self.assertContains(page, f'data-product-id="{product.pk}"')
+			self.assertContains(page, 'data-saved-front="true"')
+			self.assertContains(page, 'data-saved-back="true"')
+			url = "/cellar/product/analyze-label/"
+			response = self.client.post(url, {"product_id": product.pk})
+			self.assertEqual(response.status_code, 200)
+			self.assertEqual(response.json()["fields"]["bottle_volume_ml"], 750)
+			analyze_label.assert_called_with(b"saved-front", "image/jpeg", back_image_bytes=b"saved-back", back_content_type="image/png")
+			response = self.client.post(url, {"product_id": product.pk, "front_label_image": SimpleUploadedFile("new.jpg", b"new-front", content_type="image/jpeg")})
+			self.assertEqual(response.status_code, 200)
+			analyze_label.assert_called_with(b"new-front", "image/jpeg", back_image_bytes=b"saved-back", back_content_type="image/png")
+			front.delete()
+			response = self.client.post(url, {"product_id": product.pk})
+			self.assertEqual(response.status_code, 200)
+			analyze_label.assert_called_with(b"saved-back", "image/png")
+			back.image.storage.delete(back.image.name)
+			analyze_label.reset_mock()
+			self.assertEqual(self.client.post(url, {"product_id": product.pk}).status_code, 404)
+			analyze_label.assert_not_called()
+			other_cellar = Cellar.objects.create(name="Other Scan Cellar", owner=owner)
+			other = Product.objects.create(cellar=other_cellar, name="Other Scan Wine", style=style)
+			analyze_label.reset_mock()
+			self.assertEqual(self.client.post(url, {"product_id": other.pk}).status_code, 404)
+			self.client.get(f"/help/role/{Role.objects.get(name='Read Only', namespace='cellar').pk}/")
+			self.assertEqual(self.client.post(url, {"product_id": product.pk}).status_code, 403)
+			analyze_label.assert_not_called()
 
 	@patch("cellar.views.extract_product_from_image")
 	def test_label_analysis_rejects_unsupported_images(self, analyze_label):

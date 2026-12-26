@@ -81,7 +81,8 @@ def _prompt():
     return (
         "Read only information visible on this wine bottle label. Do not infer, guess, or search. "
         "Return one JSON object with these keys: name, year, vinyard, country, state, region, "
-        "style, producer_url, raw_text, confidence. Use null for unreadable or absent values. "
+        "style, producer_url, bottle_volume_ml, raw_text, confidence. Use null for unreadable or absent values. "
+        "bottle_volume_ml must be the visible bottle size converted to an integer number of millilitres, or null if not visible. "
         "The year must be an integer or null. confidence must be an object containing the same "
         "field names with numeric values from 0 to 1. raw_text should contain the label text "
         "you could read. Keep style to a visible wine-style description."
@@ -100,8 +101,8 @@ def extract_product_from_image(image_bytes, content_type, back_image_bytes=None,
     encoded_image = base64.b64encode(image_bytes).decode("ascii")
     content_blocks = [
         {"type": "text", "text": (
-            "Analyze the front label image and, when provided, the back label image. "
-            "Combine only visible information from both images. "
+            "Analyze the provided wine label images. "
+            "Combine only visible information from the images. "
             + _prompt()
         )},
         {

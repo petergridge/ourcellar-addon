@@ -995,6 +995,10 @@ def _matched_product_fields(extracted, cellar):
     elif isinstance(year, int) and 1950 <= year <= 2100:
         fields['year'] = str(year)
 
+    volume = extracted.get('bottle_volume_ml')
+    if not isinstance(volume, bool) and valid_bottle_volume(str(volume)):
+        fields['bottle_volume_ml'] = int(volume)
+
     style_name = extracted.get('style')
     if isinstance(style_name, str) and style_name.strip():
         style_query = models.Style.objects.filter(active=True, name__iexact=style_name.strip())
@@ -1023,7 +1027,7 @@ def _matched_product_fields(extracted, cellar):
         raw_confidence = {}
     confidence = {}
     for key, value in raw_confidence.items():
-        if key not in {'name', 'year', 'vinyard', 'country', 'state', 'region', 'style', 'producer_url'}:
+        if key not in {'name', 'year', 'vinyard', 'country', 'state', 'region', 'style', 'producer_url', 'bottle_volume_ml'}:
             continue
         try:
             confidence[key] = max(0, min(1, float(value)))
@@ -1045,13 +1049,26 @@ def _matched_product_fields(extracted, cellar):
 @login_required(login_url='/')
 @require_POST
 def ProductLabelAnalyzeView(request):
-    if not has_access2(app_name, 'product-add', request.user):
+    product_id = request.POST.get('product_id', '').strip()
+    permission = 'product-update' if product_id else 'product-add'
+    if not has_access2(app_name, permission, request.user):
         return JsonResponse({'status': 'ERROR', 'message': 'Access denied.'}, status=403)
+
+    cellar = get_object_or_404(models.Cellar, pk=request.session.get('cellar'), active=True)
+    if not request.user.is_staff and not models.CellarUser.objects.filter(
+        cellar=cellar, user=request.user, active=True,
+    ).exists():
+        return JsonResponse({'status': 'ERROR', 'message': 'Access denied.'}, status=403)
+
+    saved_images = {}
+    if product_id:
+        if not product_id.isascii() or not product_id.isdigit() or len(product_id) > 18:
+            return JsonResponse({'status': 'ERROR', 'message': 'Invalid product.'}, status=400)
+        product = get_object_or_404(models.Product, pk=int(product_id), cellar=cellar)
+        saved_images = {image.side: image for image in product.label_images.all()}
 
     front_image = request.FILES.get('front_label_image') or request.FILES.get('label_image')
     back_image = request.FILES.get('back_label_image')
-    if front_image is None:
-        return JsonResponse({'status': 'ERROR', 'message': 'Choose at least a front label image.'}, status=400)
 
     def read_image(image, label):
         if image.content_type not in SUPPORTED_IMAGE_TYPES:
@@ -1072,16 +1089,37 @@ def ProductLabelAnalyzeView(request):
             )
         return (image_bytes, image.content_type), None
 
-    front_data, error_response = read_image(front_image, 'front')
-    if error_response:
-        return error_response
-    back_data = None
-    if back_image:
-        back_data, error_response = read_image(back_image, 'back')
+    def read_saved_image(image, label):
+        import mimetypes
+        content_type, _ = mimetypes.guess_type(image.image.name)
+        if content_type not in SUPPORTED_IMAGE_TYPES:
+            return None, JsonResponse({'status': 'ERROR', 'message': f'The saved {label} label is not a JPEG, PNG, or WebP image.'}, status=415)
+        try:
+            with image.image.open('rb') as image_file:
+                image_bytes = image_file.read(MAX_IMAGE_BYTES + 1)
+        except (FileNotFoundError, OSError):
+            return None, JsonResponse({'status': 'ERROR', 'message': f'The saved {label} label could not be read.'}, status=404)
+        if len(image_bytes) > MAX_IMAGE_BYTES:
+            return None, JsonResponse({'status': 'ERROR', 'message': f'The saved {label} label is too large. Use an image under 8 MB.'}, status=413)
+        return (image_bytes, content_type), None
+
+    image_data = []
+    for label, uploaded in (('front', front_image), ('back', back_image)):
+        saved = saved_images.get(label)
+        if uploaded:
+            data, error_response = read_image(uploaded, label)
+        elif saved:
+            data, error_response = read_saved_image(saved, label)
+        else:
+            continue
         if error_response:
             return error_response
+        image_data.append(data)
+    if not image_data:
+        return JsonResponse({'status': 'ERROR', 'message': 'Choose or save at least one label image.'}, status=400)
 
-    cellar = get_object_or_404(models.Cellar, pk=request.session.get('cellar'))
+    front_data = image_data[0]
+    back_data = image_data[1] if len(image_data) > 1 else None
     try:
         if back_data:
             extracted = extract_product_from_image(
@@ -1365,6 +1403,7 @@ class ProductCopyView(LoginRequiredMixin,UserPassesTestMixin,CreateView):
         initial_data = {
             'name': obj_to_copy.name,
             'year': copied_year,
+            'bottle_volume_ml': obj_to_copy.bottle_volume_ml,
             'vinyard': obj_to_copy.vinyard,
             'csr': obj_to_copy.csr,
             'style': obj_to_copy.style,

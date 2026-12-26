@@ -59,6 +59,13 @@ device, take a clear photo, and choose **Read label**. Review every extracted
 field before saving. AI is helpful, but it has not tasted the wine and may still
 mistake a decorative word for the actual product name.
 
+When a bottle size is visible, label scanning can fill the product's bottle size
+in millilitres. Check the value before saving; the size also prefills pricing
+research. On an existing product with saved labels, choose **Read label** again
+to reuse them. A newly selected image replaces the saved image for that side
+for the scan; saving the replacement still requires selecting **Save label images**
+and saving the product.
+
 After label review, **Find wine details** is available as an optional OpenAI web
 search. Select cellaring, sensory, serving, ratings, or pricing. It sends the
 reviewed wine name, vintage, vineyard/producer, region and selected categories;

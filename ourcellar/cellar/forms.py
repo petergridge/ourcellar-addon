@@ -239,6 +239,7 @@ class Product_Form(forms.ModelForm):
         fields = [
             'name',
             'year',
+            'bottle_volume_ml',
             'vinyard',
             'csr',
             'style',
@@ -257,6 +258,7 @@ class Product_Form(forms.ModelForm):
         widgets = {
             'cellar': forms.HiddenInput(),
             'name': forms.TextInput(attrs={"class":"p-1 form-control"}),
+            'bottle_volume_ml': forms.NumberInput(attrs={"class":"p-1 form-control", "min": 1, "max": 30000}),
             'vinyard': forms.TextInput(attrs={"class":"p-1 form-control"}),
             'producer_url': forms.TextInput(attrs={"class":"p-1 form-control",'placeholder': 'Search'}),
             'drinking_window': forms.TextInput(attrs={"class":"p-1 form-control"}),
@@ -307,6 +309,7 @@ class Product_Update_Form(forms.ModelForm):
         fields = [
             'name',
             'year',
+            'bottle_volume_ml',
             'vinyard',
             'csr',
             'style',
@@ -325,6 +328,7 @@ class Product_Update_Form(forms.ModelForm):
         widgets = {
             'cellar': forms.HiddenInput(),
             'name': forms.TextInput(attrs={"class":"p-1 form-control"}),
+            'bottle_volume_ml': forms.NumberInput(attrs={"class":"p-1 form-control", "min": 1, "max": 30000}),
             'vinyard': forms.TextInput(attrs={"class":"p-1 form-control"}),
             'producer_url': forms.TextInput(attrs={"class":"p-1 form-control",'placeholder': 'example.com.au'}),
             'drinking_window': forms.TextInput(attrs={"class":"p-1 form-control"}),

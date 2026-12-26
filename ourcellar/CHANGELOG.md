@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.34
+
+- Read and save bottle size from labels, and prefill it for pricing research.
+- Rescan saved label images when editing a product, with newly selected images taking precedence.
+
 ## 1.1.33
 
 - Research selected cellaring, sensory, serving, ratings, and pricing details with sources for review before saving.

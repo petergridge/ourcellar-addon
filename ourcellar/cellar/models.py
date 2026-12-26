@@ -106,6 +106,7 @@ class Product(models.Model):
     cellar = models.ForeignKey(Cellar, on_delete=models.CASCADE, related_name='product_cellar')
     name   =  models.CharField(max_length=200)
     year   =  models.CharField(default='2020', max_length=10)
+    bottle_volume_ml = models.PositiveIntegerField(blank=True, null=True, verbose_name='Bottle size (ml)', validators=[MinValueValidator(1), MaxValueValidator(30000)])
     style  = models.ForeignKey(Style, on_delete=models.CASCADE, related_name='product_style')
     vinyard = models.CharField(blank=True, max_length=200)
     csr = models.ForeignKey(CountryStateRegion, blank=True, null=True, on_delete=models.CASCADE, related_name='product_csr', verbose_name='Region')
