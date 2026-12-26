@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.31
+
+- Added optional OpenAI research for wine drinking windows and cellaring notes with sourced citations.
+
 ## 1.1.30
 
 - Allow NV as a valid no-vintage label and preserve NV when copying or importing products.

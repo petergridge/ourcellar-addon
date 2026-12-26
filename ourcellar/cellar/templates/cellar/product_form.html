@@ -91,6 +91,26 @@
             <pre class="small mt-2 mb-0 text-wrap" id="label-text-content"></pre>
         </details>
     </section>
+    <section class="form-panel mb-3" aria-labelledby="wine-details-title">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <div>
+                <h2 id="wine-details-title" class="h5 mb-1">OpenAI wine research</h2>
+                <p class="text-body-secondary mb-0">Search only when requested. Review sources before saving.</p>
+            </div>
+            <button class="btn btn-outline-primary btn-sm" id="find-wine-details" type="button">
+                <i class="bi bi-search me-1" aria-hidden="true"></i>Find wine details
+            </button>
+        </div>
+        <span class="small text-body-secondary" id="wine-details-status" role="status"></span>
+        <div id="wine-details-review" class="d-none mt-3">
+            <div id="wine-details-match" class="small text-body-secondary mb-2"></div>
+            <div id="wine-details-result" class="border rounded p-3 mb-3" style="white-space: pre-wrap; overflow-wrap: anywhere;"></div>
+            <div class="d-flex flex-wrap gap-2">
+                <button class="btn btn-outline-secondary btn-sm" type="button" data-wine-field="drinking_window">Apply drinking window</button>
+                <button class="btn btn-outline-secondary btn-sm" type="button" data-wine-field="cellaring_notes">Apply cellaring notes</button>
+            </div>
+        </div>
+    </section>
     {% endif %}
     {% if form.instance.pk and label_images %}
     <section class="form-panel mb-3" aria-label="Saved bottle labels">
@@ -127,6 +147,99 @@
 
 {% block script %}
 <script>
+  const wineSearchButton = document.getElementById('find-wine-details');
+  if (wineSearchButton) {
+    const wineStatus = document.getElementById('wine-details-status');
+    const wineReview = document.getElementById('wine-details-review');
+    const wineMatch = document.getElementById('wine-details-match');
+    const wineResult = document.getElementById('wine-details-result');
+    let wineSource = '';
+
+    function wineIdentity() {
+      const region = document.getElementById('id_csr');
+      return {
+        name: document.getElementById('id_name').value.trim(),
+        vinyard: document.getElementById('id_vinyard').value.trim(),
+        year: document.getElementById('id_year').value.trim(),
+        region: region && region.selectedOptions.length ? region.selectedOptions[0].textContent.trim() : '',
+      };
+    }
+
+    wineSearchButton.addEventListener('click', async () => {
+      const identity = wineIdentity();
+      if (!identity.name || !identity.year) {
+        wineStatus.textContent = 'Enter the wine name and vintage or NV before searching.';
+        return;
+      }
+      wineSearchButton.disabled = true;
+      wineReview.classList.add('d-none');
+      wineStatus.textContent = 'Searching OpenAI sources...';
+      try {
+        const response = await fetch('{% url "cellar:product-wine-research" %}', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {'X-CSRFToken': getCookie('csrftoken')},
+          body: new URLSearchParams(identity),
+        });
+        const result = await response.json();
+        if (!response.ok || result.status !== 'OK') throw new Error(result.message || 'Wine search failed.');
+
+        wineMatch.textContent = `Match: ${result.match_status}. ${result.matched_name || 'No matched wine'} ${result.matched_vintage || ''}`.trim();
+        wineResult.replaceChildren();
+        if (result.drinking_window) {
+          wineResult.append(document.createTextNode(`Drinking window: ${result.drinking_window}\n\n`));
+        }
+        if (result.cellaring_notes) {
+          wineResult.append(document.createTextNode(`Cellaring: ${result.cellaring_notes}\n\n`));
+        }
+        if (!result.drinking_window && !result.cellaring_notes) {
+          wineResult.append(document.createTextNode('No sourced details were confirmed for this wine and vintage.'));
+        }
+        wineSource = `OpenAI web research; verify at retrieval.\n` +
+          (result.citations || []).map(citation => `${citation.title}: ${citation.url}`).join('\n');
+        for (const citation of result.citations || []) {
+          const link = document.createElement('a');
+          link.href = citation.url;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.className = 'd-block small';
+          link.textContent = citation.title;
+          wineResult.append(link);
+        }
+        wineReview.classList.remove('d-none');
+        wineStatus.textContent = 'Sources returned. Review and choose what to apply.';
+      } catch (error) {
+        wineStatus.textContent = error.message || 'Wine search failed.';
+      } finally {
+        wineSearchButton.disabled = false;
+      }
+    });
+
+    document.querySelectorAll('[data-wine-field]').forEach(button => {
+      button.addEventListener('click', () => {
+        const field = document.getElementById(`id_${button.dataset.wineField}`);
+        const source = document.getElementById(`id_${button.dataset.wineField}_source`);
+        const resultText = wineResult.textContent;
+        let value = '';
+        if (button.dataset.wineField === 'drinking_window') {
+          const match = resultText.match(/Drinking window:\s*(.+?)(?:\n\n|$)/);
+          value = match ? match[1].trim() : '';
+        } else {
+          const match = resultText.match(/Cellaring:\s*(.+?)(?:\n\n|$)/);
+          value = match ? match[1].trim() : '';
+        }
+        if (!value) {
+          wineStatus.textContent = 'No detail is available for this field.';
+          return;
+        }
+        if (field.value.trim() && !window.confirm('Replace the existing value and source?')) return;
+        field.value = value;
+        source.value = wineSource;
+        wineStatus.textContent = 'Applied for review. Save the product to keep it.';
+      });
+    });
+  }
+
   async function prepareLabelImage(image) {
     if (!window.createImageBitmap) return image;
     let bitmap;

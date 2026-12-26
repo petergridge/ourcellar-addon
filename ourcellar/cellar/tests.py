@@ -20,6 +20,7 @@ from django.contrib.auth.models import Group, User
 
 from cellar.bootstrap import create_default_cellar_and_rack, ensure_cellar_roles
 from cellar.vision import VisionAPIError, VisionConfigurationError, extract_product_from_image
+from cellar.wine_research import WineResearchError, find_wine_details
 from cellar.wled import PICK_LIGHT_COLORS, WLEDConfigurationError, WLEDError, build_cell_segments, build_pick_segments, sync_pick_lights
 from cellar_project.ingress import IngressPrefixMiddleware
 from cellar.models import Cellar, CellarUser, CountryStateRegion, Inventory, InventoryLocation, Location, Product, ProductLabelImage, Purchase, Rack, RackWLEDSettings, Request, RequestInventory, Style
@@ -135,6 +136,56 @@ class WLEDMappingTests(SimpleTestCase):
 			build_opener.return_value.open.side_effect = OSError('offline')
 			with self.assertRaises(WLEDError):
 				sync_pick_lights(settings)
+
+
+@override_settings(VISION_API_KEY="test-key", VISION_API_URL="https://api.openai.com/v1/chat/completions", VISION_MODEL="gpt-4.1-mini")
+class WineResearchTests(TestCase):
+	def setUp(self):
+		self.owner = User.objects.create_user(username="wine-research-owner")
+		create_default_cellar_and_rack(self.owner)
+		self.cellar = Cellar.objects.get(owner=self.owner)
+		self.style = Style.objects.create(name="Research Style", cellar=self.cellar)
+		self.client.force_login(self.owner)
+		self.client.get("/cellar/r")
+
+	def test_search_does_not_change_product_until_explicit_apply(self):
+		product = Product.objects.create(
+			cellar=self.cellar, name="Research Wine", year="2020", style=self.style,
+			drinking_window="Existing window", cellaring_notes="Existing notes",
+		)
+		with patch("cellar.views.find_wine_details", return_value={
+			"match_status": "confirmed", "matched_name": "Research Wine", "matched_vintage": "2020",
+			"drinking_window": "2025-2035", "cellaring_notes": "Store at 12 C",
+			"citations": [{"title": "Producer", "url": "https://example.com/wine"}],
+		}) as search:
+			response = self.client.post("/cellar/product/find-wine-details/", {
+				"name": "Research Wine", "vinyard": "Producer", "year": "2020", "region": "Test Region",
+			})
+		self.assertEqual(response.status_code, 200)
+		search.assert_called_once()
+		product.refresh_from_db()
+		self.assertEqual(product.drinking_window, "Existing window")
+		self.assertEqual(product.cellaring_notes, "Existing notes")
+		self.assertEqual(response.json()["citations"][0]["url"], "https://example.com/wine")
+
+	def test_search_requires_name_and_vintage(self):
+		with patch("cellar.views.find_wine_details") as search:
+			response = self.client.post("/cellar/product/find-wine-details/", {"name": "Wine only"})
+		self.assertEqual(response.status_code, 400)
+		search.assert_not_called()
+
+	def test_product_form_persists_applied_details_and_sources(self):
+		response = self.client.post("/cellar/product/add/", {
+			"name": "Sourced Wine", "year": "2020", "cellar": self.cellar.pk,
+			"vinyard": "Producer", "style": self.style.pk, "csr": "", "current_value": "0",
+			"producer_url": "", "drinking_window": "2025-2035",
+			"drinking_window_source": "https://example.com/window",
+			"cellaring_notes": "Store cool", "cellaring_notes_source": "https://example.com/storage",
+		})
+		self.assertEqual(response.status_code, 302)
+		product = Product.objects.get(name="Sourced Wine")
+		self.assertEqual(product.drinking_window, "2025-2035")
+		self.assertIn("example.com/storage", product.cellaring_notes_source)
 
 
 class VisionClientTests(SimpleTestCase):

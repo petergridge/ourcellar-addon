@@ -31,6 +31,7 @@ import cellar.models as models
 import cellar.filters as filters
 import cellar.tables as tables
 import cellar.forms as forms
+from cellar.wine_research import WineResearchError, find_wine_details
 from cellar.vision import (
     MAX_IMAGE_BYTES,
     SUPPORTED_IMAGE_TYPES,
@@ -1097,6 +1098,37 @@ def ProductLabelAnalyzeView(request):
         return JsonResponse({'status': 'ERROR', 'message': str(exc)}, status=502)
 
     return JsonResponse({'status': 'OK', **_matched_product_fields(extracted, cellar)})
+
+
+@login_required(login_url='/')
+@require_POST
+def ProductWineResearchView(request):
+    if not (has_access2(app_name, 'product-add', request.user) or
+            has_access2(app_name, 'product-update', request.user)):
+        return JsonResponse({'status': 'ERROR', 'message': 'Access denied.'}, status=403)
+
+    cellar = get_object_or_404(models.Cellar, pk=request.session.get('cellar'), active=True)
+    if not request.user.is_staff and not models.CellarUser.objects.filter(
+        cellar=cellar, user=request.user, active=True,
+    ).exists():
+        return JsonResponse({'status': 'ERROR', 'message': 'Access denied.'}, status=403)
+
+    identity = {
+        'name': request.POST.get('name', '').strip()[:200],
+        'vinyard': request.POST.get('vinyard', '').strip()[:200],
+        'year': request.POST.get('year', '').strip()[:10],
+        'region': request.POST.get('region', '').strip()[:300],
+    }
+    if not identity['name']:
+        return JsonResponse({'status': 'ERROR', 'message': 'Enter the wine name before searching.'}, status=400)
+    if not identity['year']:
+        return JsonResponse({'status': 'ERROR', 'message': 'Enter the vintage or NV before searching.'}, status=400)
+
+    try:
+        result = find_wine_details(identity)
+    except WineResearchError as exc:
+        return JsonResponse({'status': 'ERROR', 'message': str(exc)}, status=502)
+    return JsonResponse({'status': 'OK', **result})
 
 
 class ProductCreateView(LoginRequiredMixin,UserPassesTestMixin,CreateView):
