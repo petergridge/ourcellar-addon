@@ -107,6 +107,10 @@ def main():
         "vision_model",
         os.environ.get("HA_CELLAR_VISION_MODEL", "gpt-4.1-mini"),
     )
+    os.environ["HA_CELLAR_RESEARCH_MODEL"] = options.get(
+        "research_model",
+        os.environ.get("HA_CELLAR_RESEARCH_MODEL", os.environ["HA_CELLAR_VISION_MODEL"]),
+    )
     (DATA_DIR / "media").mkdir(exist_ok=True)
 
     run_manage_command("migrate", "--noinput")

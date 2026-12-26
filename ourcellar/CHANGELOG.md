@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.32
+
+- Configure separate models for label scanning and optional wine research.
+
 ## 1.1.31
 
 - Added optional OpenAI research for wine drinking windows and cellaring notes with sourced citations.

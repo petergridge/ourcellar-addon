@@ -1,5 +1,5 @@
 name: "HA Cellar"
-version: "1.1.31"
+version: "1.1.32"
 slug: "ourcellar"
 description: "Wine cellar inventory and rack management"
 homeassistant: "2026.12.0"
@@ -25,6 +25,7 @@ options:
   vision_api_key: ""
   vision_api_url: "https://api.openai.com/v1/chat/completions"
   vision_model: "gpt-4.1-mini"
+  research_model: "gpt-5.4-mini"
 schema:
   allowed_hosts: str
   admin_username: str
@@ -32,3 +33,4 @@ schema:
   vision_api_key: password
   vision_api_url: str
   vision_model: str
+  research_model: str

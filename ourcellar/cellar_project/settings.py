@@ -49,6 +49,10 @@ VISION_API_URL = os.environ.get(
     'https://api.openai.com/v1/chat/completions',
 )
 VISION_MODEL = os.environ.get('HA_CELLAR_VISION_MODEL', 'gpt-4.1-mini')
+RESEARCH_MODEL = os.environ.get(
+    'HA_CELLAR_RESEARCH_MODEL',
+    VISION_MODEL,
+)
 VISION_TIMEOUT_SECONDS = int(os.environ.get('HA_CELLAR_VISION_TIMEOUT', '45'))
 LOGGING = {
     'version': 1,

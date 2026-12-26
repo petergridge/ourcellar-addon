@@ -138,7 +138,7 @@ class WLEDMappingTests(SimpleTestCase):
 				sync_pick_lights(settings)
 
 
-@override_settings(VISION_API_KEY="test-key", VISION_API_URL="https://api.openai.com/v1/chat/completions", VISION_MODEL="gpt-4.1-mini")
+@override_settings(VISION_API_KEY="test-key", VISION_API_URL="https://api.openai.com/v1/chat/completions", VISION_MODEL="vision-model", RESEARCH_MODEL="research-model")
 class WineResearchTests(TestCase):
 	def setUp(self):
 		self.owner = User.objects.create_user(username="wine-research-owner")
@@ -167,6 +167,24 @@ class WineResearchTests(TestCase):
 		self.assertEqual(product.drinking_window, "Existing window")
 		self.assertEqual(product.cellaring_notes, "Existing notes")
 		self.assertEqual(response.json()["citations"][0]["url"], "https://example.com/wine")
+
+	def test_research_model_selection_and_fallback(self):
+		provider_response = MagicMock()
+		provider_response.__enter__.return_value.read.return_value = json.dumps({
+			"status": "completed",
+			"output": [
+				{"type": "web_search_call", "status": "completed"},
+				{"type": "message", "content": [{"type": "output_text", "text": '{"match_status":"uncertain","matched_name":"","matched_vintage":"","drinking_window":"","cellaring_notes":""}', "annotations": [{"type": "url_citation", "url": "https://example.com/wine", "title": "Source"}]}]},
+			],
+		}).encode()
+		for research_model, expected_model in (("research-model", "research-model"), ("", "vision-model")):
+			with self.subTest(research_model=research_model), override_settings(RESEARCH_MODEL=research_model):
+				with patch("cellar.wine_research.request.build_opener") as opener:
+					opener.return_value.open.return_value = provider_response
+					find_wine_details({"name": "Wine", "year": "2020", "vinyard": "Producer"})
+				provider_request = opener.return_value.open.call_args.args[0]
+				payload = json.loads(provider_request.data)
+				self.assertEqual(payload["model"], expected_model)
 
 	def test_search_requires_name_and_vintage(self):
 		with patch("cellar.views.find_wine_details") as search:

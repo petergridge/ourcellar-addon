@@ -16,7 +16,9 @@ class _RejectRedirect(request.HTTPRedirectHandler):
 def find_wine_details(identity):
     api_key = getattr(settings, 'VISION_API_KEY', '').strip()
     api_url = getattr(settings, 'VISION_API_URL', '').strip()
-    model = getattr(settings, 'VISION_MODEL', '').strip()
+    model = getattr(settings, 'RESEARCH_MODEL', '').strip()
+    if not model:
+        model = getattr(settings, 'VISION_MODEL', '').strip()
     if not api_key or not api_url or not model:
         raise WineResearchError('Wine detail search is not configured.')
 

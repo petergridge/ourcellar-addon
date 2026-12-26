@@ -225,7 +225,11 @@ and useful life.
   administrator. Changing this option does not reset an existing password.
 - `vision_api_key`: Masked API key for an OpenAI-compatible vision endpoint.
 - `vision_api_url`: Chat-completions endpoint used for label analysis.
-- `vision_model`: Vision-capable model name accepted by that endpoint.
+- `vision_model`: Vision-capable model name accepted by the label endpoint.
+- `research_model`: Model name used for optional OpenAI wine detail research.
+  The add-on default is `gpt-5.4-mini`; Home Assistant may apply this default on
+  upgrade. When no research model is supplied, research falls back to
+  `vision_model`.
 
 When label scanning is configured, Add product can use an iPad camera or photo
 library to capture a front-label image. HA Cellar sends the image for a single
@@ -269,6 +273,7 @@ Example OpenAI configuration:
 vision_api_key: "replace-with-your-key"
 vision_api_url: "https://api.openai.com/v1/chat/completions"
 vision_model: "gpt-4.1-mini"
+research_model: "gpt-5.4-mini"
 ```
 
 Label images are sent to the configured provider and should be treated according
