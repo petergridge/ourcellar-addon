@@ -220,6 +220,12 @@ class CSR_Form(forms.ModelForm):
         }
 
 
+PRODUCT_SOURCE_FIELDS = (
+    'drinking_window_source', 'cellaring_notes_source', 'sensory_notes_source',
+    'serving_notes_source', 'ratings_notes_source', 'pricing_notes_source',
+)
+
+
 class Product_Form(forms.ModelForm):
 
 #    stock = forms.IntegerField(min_value=0, max_value=100,initial=0,widget=forms.NumberInput(attrs={"class":"p-1 form-control"}))
@@ -262,12 +268,10 @@ class Product_Form(forms.ModelForm):
             'vinyard': forms.TextInput(attrs={"class":"p-1 form-control"}),
             'producer_url': forms.TextInput(attrs={"class":"p-1 form-control",'placeholder': 'Search'}),
             'drinking_window': forms.TextInput(attrs={"class":"p-1 form-control"}),
-            'drinking_window_source': forms.Textarea(attrs={"class":"p-1 form-control", "rows": 2}),
             'cellaring_notes': forms.Textarea(attrs={"class":"p-1 form-control", "rows": 3}),
-            'cellaring_notes_source': forms.Textarea(attrs={"class":"p-1 form-control", "rows": 2}),
+            **{field: forms.HiddenInput() for field in PRODUCT_SOURCE_FIELDS},
             **{field: forms.Textarea(attrs={"class":"p-1 form-control", "rows": 2}) for field in (
-                'sensory_notes', 'sensory_notes_source', 'serving_notes', 'serving_notes_source',
-                'ratings_notes', 'ratings_notes_source', 'pricing_notes', 'pricing_notes_source',
+                'sensory_notes', 'serving_notes', 'ratings_notes', 'pricing_notes',
             )},
             'current_value': forms.TextInput(attrs={"class":"p-1 form-control"}),
             'style': forms.Select(attrs={"class":"p-1 form-select"}),
@@ -304,6 +308,13 @@ class Product_Update_Form(forms.ModelForm):
             raise forms.ValidationError('Enter a year from 1950 to 2100, or NV for no vintage.')
         return normalized
 
+    def clean(self):
+        cleaned_data = super().clean()
+        for field in PRODUCT_SOURCE_FIELDS:
+            if field not in self.data:
+                cleaned_data[field] = getattr(self.instance, field)
+        return cleaned_data
+
     class Meta:
         model = models.Product
         fields = [
@@ -332,12 +343,10 @@ class Product_Update_Form(forms.ModelForm):
             'vinyard': forms.TextInput(attrs={"class":"p-1 form-control"}),
             'producer_url': forms.TextInput(attrs={"class":"p-1 form-control",'placeholder': 'example.com.au'}),
             'drinking_window': forms.TextInput(attrs={"class":"p-1 form-control"}),
-            'drinking_window_source': forms.Textarea(attrs={"class":"p-1 form-control", "rows": 2}),
             'cellaring_notes': forms.Textarea(attrs={"class":"p-1 form-control", "rows": 3}),
-            'cellaring_notes_source': forms.Textarea(attrs={"class":"p-1 form-control", "rows": 2}),
+            **{field: forms.HiddenInput() for field in PRODUCT_SOURCE_FIELDS},
             **{field: forms.Textarea(attrs={"class":"p-1 form-control", "rows": 2}) for field in (
-                'sensory_notes', 'sensory_notes_source', 'serving_notes', 'serving_notes_source',
-                'ratings_notes', 'ratings_notes_source', 'pricing_notes', 'pricing_notes_source',
+                'sensory_notes', 'serving_notes', 'ratings_notes', 'pricing_notes',
             )},
             'current_value': forms.TextInput(attrs={"class":"p-1 form-control"}),
             'style': forms.Select(attrs={"class":"p-1 form-select"}),

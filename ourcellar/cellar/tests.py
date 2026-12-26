@@ -267,6 +267,27 @@ class WineResearchTests(TestCase):
 		self.assertEqual(product.pricing_notes, "750 ml: $20")
 		self.assertIn("example.com/price", product.pricing_notes_source)
 
+	def test_product_sources_are_hidden_and_preserved_on_edit(self):
+		source_fields = ("drinking_window_source", "cellaring_notes_source", "sensory_notes_source", "serving_notes_source", "ratings_notes_source", "pricing_notes_source")
+		product = Product.objects.create(cellar=self.cellar, name="Hidden Sources", year="2020", style=self.style,
+			**{field: f"Existing {field}" for field in source_fields})
+		for url in ("/cellar/product/add/", f"/cellar/product/{product.pk}/"):
+			page = self.client.get(url)
+			self.assertEqual(page.status_code, 200)
+			for field in source_fields:
+				self.assertTrue(page.context["form"][field].is_hidden)
+				self.assertContains(page, f'id="id_{field}"')
+		data = {"name": product.name, "year": product.year, "cellar": self.cellar.pk, "style": self.style.pk,
+			"current_value": "0", "vinyard": "", "csr": "", "producer_url": ""}
+		self.assertEqual(self.client.post(f"/cellar/product/{product.pk}/", data).status_code, 302)
+		product.refresh_from_db()
+		for field in source_fields:
+			self.assertEqual(getattr(product, field), f"Existing {field}")
+		self.assertEqual(self.client.post(f"/cellar/product/{product.pk}/", {**data, "sensory_notes_source": "New source"}).status_code, 302)
+		product.refresh_from_db()
+		self.assertEqual(product.sensory_notes_source, "New source")
+		self.assertEqual(product.pricing_notes_source, "Existing pricing_notes_source")
+
 
 class VisionClientTests(SimpleTestCase):
 	@override_settings(

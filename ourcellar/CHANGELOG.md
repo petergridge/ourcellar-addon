@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.35
+
+- Hide research source fields on product forms while preserving their saved values.
+
 ## 1.1.34
 
 - Read and save bottle size from labels, and prefill it for pricing research.
