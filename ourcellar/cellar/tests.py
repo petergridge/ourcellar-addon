@@ -3231,6 +3231,10 @@ class DefaultCellarBootstrapTests(TestCase):
 		rack_page = self.client.get("/cellar/r")
 		self.assertEqual(rack_page.status_code, 200)
 		self.assertContains(rack_page, 'id="infoModal"')
+		self.assertContains(rack_page, 'id="rack-presentation-toggle"')
+		self.assertContains(rack_page, 'body.rack-presentation-mode .rack-navigation')
+		self.assertContains(rack_page, 'function resizePresentationRack()')
+		self.assertContains(rack_page, 'event.key === "Escape"')
 		self.assertContains(rack_page, 'infoIcon.className = "bi bi-info-circle";')
 		self.assertContains(rack_page, 'function showProductDetails(product)')
 		self.assertNotContains(rack_page, 'renderDetailsTable("csr", ["Product", "Country", "State", "Region"]')
@@ -3572,6 +3576,13 @@ class DefaultCellarBootstrapTests(TestCase):
 		rack_response = self.client.get(f"/cellar/request/pick/{request_record.pk}/?rack={rack.pk}")
 		self.assertEqual(rack_response.status_code, 200)
 		self.assertContains(rack_response, "Reservation Wine")
+		self.assertContains(rack_response, 'id="rack-presentation-toggle"')
+		self.assertContains(rack_response, 'body.rack-presentation-mode .rack-navigation')
+		self.assertContains(rack_response, 'event.key === "Escape"')
+		presentation_response = self.client.get(f"/cellar/request/pick/{request_record.pk}/?rack={rack.pk}&presentation=1")
+		self.assertEqual(presentation_response.status_code, 200)
+		self.assertContains(presentation_response, 'get("presentation") === "1"')
+		self.assertContains(presentation_response, 'setRackPresentationMode(true)')
 		self.assertContains(rack_response, 'class="rack-slot active grouped-slot pick-highlight"')
 		self.assertContains(rack_response, 'data-pick-slots="1,2"')
 		allocation_response = self.client.post(
@@ -3884,6 +3895,7 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertContains(full_inventory, '>Pick list</label>')
 		self.assertNotContains(full_inventory, f'Pick list {pick_list.pk}')
 		self.assertContains(full_inventory, f"cellar/request/pick/{pick_list.pk}/")
+		self.assertContains(full_inventory, f"cellar/request/pick/{pick_list.pk}/?presentation=1")
 		self.assertContains(full_inventory, 'reserveButton.textContent = "Add to pick list"')
 		pick_response = self.client.post(
 			f"/cellar/pick/{location.pk}/",

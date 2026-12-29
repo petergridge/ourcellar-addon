@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.37
+
+- Add fullscreen presentation for inventory and picking racks, with inventory-to-picking navigation opening rack-only mode.
+
 ## 1.1.36
 
 - Replace the inventory popup's product and region table with an info icon and read-only product details.

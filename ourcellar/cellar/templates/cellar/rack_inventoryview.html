@@ -13,15 +13,95 @@
 {% block title %}Rack View{% endblock %}
 
 {% block content %}
-<div class="container">
+<style>
+    body.rack-presentation-mode {
+        overflow: hidden;
+    }
+
+    body.rack-presentation-mode .rack-navigation,
+    body.rack-presentation-mode .rack-page-heading,
+    body.rack-presentation-mode .rack-search,
+    body.rack-presentation-mode .rack-selector,
+    body.rack-presentation-mode .rack-pick-list-control {
+        display: none !important;
+    }
+
+    body.rack-presentation-mode #rack-inventory-root {
+        display: flex;
+        width: 100vw;
+        max-width: none;
+        height: 100vh;
+        height: 100dvh;
+        align-items: center;
+        justify-content: center;
+        margin: 0;
+        padding: 0 !important;
+    }
+
+    body.rack-presentation-mode #submit {
+        margin: 0;
+    }
+
+    body.rack-presentation-mode .rack-view-toolbar {
+        position: fixed;
+        z-index: 1040;
+        top: 0.75rem;
+        right: 0.75rem;
+        margin: 0 !important;
+    }
+
+    body.rack-presentation-mode .rack-workspace {
+        display: flex;
+        width: 100%;
+        height: 100%;
+        align-items: center;
+        justify-content: center;
+        overflow: auto;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+    }
+
+    body.rack-presentation-mode .rack td {
+        width: var(--rack-cell-size, 24px);
+        height: var(--rack-cell-size, 24px);
+        line-height: calc(var(--rack-cell-size, 24px) - 2px);
+        font-size: calc(var(--rack-cell-size, 24px) * 0.3);
+    }
+
+    body.rack-presentation-mode .rack .cell-pair,
+    body.rack-presentation-mode .rack div.cell {
+        width: calc(var(--rack-cell-size, 24px) - 2px);
+        height: calc(var(--rack-cell-size, 24px) - 2px);
+    }
+
+    body.rack-presentation-mode .rack .rack-slot {
+        flex-basis: calc((var(--rack-cell-size, 24px) - 6px) / 2);
+        width: calc((var(--rack-cell-size, 24px) - 6px) / 2);
+        height: calc(var(--rack-cell-size, 24px) - 2px);
+    }
+
+    body.rack-presentation-mode .rack .single-capacity .rack-slot,
+    body.rack-presentation-mode .rack .grouped-slot {
+        flex-basis: calc(var(--rack-cell-size, 24px) - 2px);
+        width: calc(var(--rack-cell-size, 24px) - 2px);
+    }
+
+    body.rack-presentation-mode .rack .grouped-slot {
+        font-size: calc(var(--rack-cell-size, 24px) * 0.3);
+        line-height: calc(var(--rack-cell-size, 24px) - 4px);
+    }
+</style>
+<div class="container rack-navigation">
   {% navbar request.user 'cellar' %}
 </div>
 
 <div class="container app-content">
-  <div class="page-header">
+    <div class="page-header rack-page-heading">
     <h1>Rack inventory</h1>
   </div>
-    <form method="get" class="d-flex gap-2 my-3" role="search">
+    <form method="get" class="d-flex gap-2 my-3 rack-search" role="search">
         <label class="visually-hidden" for="inventory-search">Search inventory</label>
         <input id="inventory-search" class="form-control" type="search" name="ex"
             value="{{ request.GET.ex }}" placeholder="Name, year, or style in this rack">
@@ -35,9 +115,9 @@
 
     <!-- Security token -->
     {% csrf_token %}
-<div class="container app-content pt-0">
+<div class="container app-content pt-0" id="rack-inventory-root">
 
-    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3 rack-view-toolbar">
         <div class="rack-selector">
             <ul class="nav nav-tabs flex-nowrap">
             {% for i in request.session.racks %}
@@ -54,12 +134,17 @@
             </ul>
         </div>
         {% if can_manage_cellar and active_pick_list %}
-        <div class="form-check form-switch mb-0">
+        <div class="form-check form-switch mb-0 rack-pick-list-control">
             <input class="form-check-input" type="checkbox" role="switch" id="activePickListToggle"
                    aria-label="Open active pick list" onchange="OpenActivePickList()">
             <label class="form-check-label fw-semibold" for="activePickListToggle">Pick list</label>
         </div>
         {% endif %}
+        <button class="btn btn-outline-secondary btn-sm" id="rack-presentation-toggle"
+                type="button" aria-label="Show rack full screen" aria-pressed="false"
+                title="Show rack full screen">
+            <i class="bi bi-fullscreen" aria-hidden="true"></i>
+        </button>
     </div>
 
     <div class="rack-workspace">
@@ -155,6 +240,59 @@
 <script>
     const canPick = {{ can_manage_cellar|yesno:"true,false" }};
     const wledEnabled = {{ wled_enabled|yesno:"true,false" }};
+    const presentationToggle = document.getElementById("rack-presentation-toggle");
+
+    function resizePresentationRack() {
+        if (!document.body.classList.contains("rack-presentation-mode")) return;
+        const rack = document.querySelector(".rack");
+        if (!rack || !rack.rows.length) return;
+        const columns = Math.max(...Array.from(rack.rows, row => row.cells.length));
+        const rows = rack.rows.length;
+        const cellSize = Math.min(72, (window.innerWidth - 32) / columns, (window.innerHeight - 32) / rows);
+        document.documentElement.style.setProperty("--rack-cell-size", `${Math.max(22, cellSize)}px`);
+    }
+
+    function setRackPresentationMode(enabled) {
+        document.body.classList.toggle("rack-presentation-mode", enabled);
+        presentationToggle.setAttribute("aria-pressed", String(enabled));
+        presentationToggle.setAttribute("aria-label", enabled ? "Exit full screen rack view" : "Show rack full screen");
+        presentationToggle.title = enabled ? "Exit full screen rack view" : "Show rack full screen";
+        presentationToggle.innerHTML = enabled
+            ? '<i class="bi bi-fullscreen-exit" aria-hidden="true"></i>'
+            : '<i class="bi bi-fullscreen" aria-hidden="true"></i>';
+        if (enabled) resizePresentationRack();
+        else document.documentElement.style.removeProperty("--rack-cell-size");
+    }
+
+    presentationToggle.addEventListener("click", async () => {
+        const entering = !document.body.classList.contains("rack-presentation-mode");
+        setRackPresentationMode(entering);
+        if (entering && document.documentElement.requestFullscreen && !document.fullscreenElement) {
+            try {
+                await document.documentElement.requestFullscreen();
+            } catch (error) {
+            }
+        } else if (!entering && document.fullscreenElement && document.exitFullscreen) {
+            try {
+                await document.exitFullscreen();
+            } catch (error) {
+            }
+        }
+    });
+
+    document.addEventListener("fullscreenchange", () => {
+        if (!document.fullscreenElement && document.body.classList.contains("rack-presentation-mode")) {
+            setRackPresentationMode(false);
+        }
+    });
+    document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && document.body.classList.contains("rack-presentation-mode")) {
+            setRackPresentationMode(false);
+            if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+        }
+    });
+    window.addEventListener("resize", resizePresentationRack);
+
     let activeInfoCell = null;
     let activeInfoUser = null;
 
@@ -448,7 +586,7 @@
     function OpenActivePickList() {
         const toggle = document.getElementById('activePickListToggle');
         if (toggle && toggle.checked) {
-            window.location.assign('cellar/request/pick/{{ active_pick_list.pk|default:"" }}/');
+            window.location.assign('cellar/request/pick/{{ active_pick_list.pk|default:"" }}/?presentation=1');
         }
     }
 

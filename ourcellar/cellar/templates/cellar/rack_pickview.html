@@ -14,6 +14,75 @@
 
 {% block content %}
 <style>
+    body.rack-presentation-mode {
+        overflow: hidden;
+    }
+
+    body.rack-presentation-mode .rack-navigation,
+    body.rack-presentation-mode .rack-selector,
+    body.rack-presentation-mode .rack-pick-light-controls,
+    body.rack-presentation-mode .rack-pick-light-legend {
+        display: none !important;
+    }
+
+    body.rack-presentation-mode #rack-pick-root {
+        width: 100vw;
+        max-width: none;
+        height: 100vh;
+        height: 100dvh;
+        margin: 0;
+        padding: 0 !important;
+    }
+
+    body.rack-presentation-mode #rack-pick-toolbar {
+        position: fixed;
+        z-index: 1040;
+        top: 0.75rem;
+        right: 0.75rem;
+        margin: 0;
+    }
+
+    body.rack-presentation-mode .rack-pick-workspace {
+        display: flex;
+        width: 100%;
+        height: 100%;
+        align-items: center;
+        justify-content: center;
+        overflow: auto;
+        border: 0 !important;
+        border-radius: 0 !important;
+    }
+
+    body.rack-presentation-mode .rack td {
+        width: var(--rack-cell-size, 24px);
+        height: var(--rack-cell-size, 24px);
+        line-height: calc(var(--rack-cell-size, 24px) - 2px);
+        font-size: calc(var(--rack-cell-size, 24px) * 0.3);
+    }
+
+    body.rack-presentation-mode .rack .cell-pair,
+    body.rack-presentation-mode .rack div.cell {
+        width: calc(var(--rack-cell-size, 24px) - 2px);
+        height: calc(var(--rack-cell-size, 24px) - 2px);
+    }
+
+    body.rack-presentation-mode .rack .rack-slot {
+        flex-basis: calc((var(--rack-cell-size, 24px) - 6px) / 2);
+        width: calc((var(--rack-cell-size, 24px) - 6px) / 2);
+        height: calc(var(--rack-cell-size, 24px) - 2px);
+    }
+
+    body.rack-presentation-mode .rack .single-capacity .rack-slot,
+    body.rack-presentation-mode .rack .grouped-slot {
+        flex-basis: calc(var(--rack-cell-size, 24px) - 2px);
+        width: calc(var(--rack-cell-size, 24px) - 2px);
+    }
+
+    body.rack-presentation-mode .rack .grouped-slot {
+        font-size: calc(var(--rack-cell-size, 24px) * 0.3);
+        line-height: calc(var(--rack-cell-size, 24px) - 4px);
+    }
+
     @keyframes pick-location-pulse {
         0%, 100% {
             outline-color: rgba(25, 135, 84, 0.95);
@@ -47,16 +116,22 @@
         }
     }
 </style>
-<div class="container">
+<div class="container rack-navigation">
   {# navbar user namespace #}
   {% navbar request.user 'cellar' %}
 </div>
 
-<div class="container">
+<script>
+    if (new URLSearchParams(window.location.search).get("presentation") === "1") {
+        document.body.classList.add("rack-presentation-mode");
+    }
+</script>
 
-    <div style= "display: flex; justify-content: space-between; align-items: center" class="d-flex">
-        <div>
-            <ul class="nav nav-tabs">
+<div class="container rack-pick-root" id="rack-pick-root">
+
+    <div id="rack-pick-toolbar" class="d-flex align-items-center justify-content-between gap-2 mb-3">
+        <div class="rack-selector">
+            <ul class="nav nav-tabs flex-nowrap">
             {% for i in request.session.racks %}
                 {% if i.pk == request.session.rack %}
                     <li class="nav-item">
@@ -68,8 +143,13 @@
                     </li>
                 {% endif %}
             {% endfor %}
-            </ul> 
+            </ul>
         </div>
+        <button class="btn btn-outline-secondary btn-sm" id="rack-presentation-toggle"
+                type="button" aria-label="Show rack full screen" aria-pressed="false"
+                title="Show rack full screen">
+            <i class="bi bi-fullscreen" aria-hidden="true"></i>
+        </button>
     </div>
 
     <!-- <div  class="d-flex border border-1 rounded">
@@ -92,14 +172,14 @@
     </div> -->
 
     {% if wled_enabled and request_pk %}
-    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2 rack-pick-light-controls">
         <span id="wled-status" class="small text-body-secondary" role="status">Updating rack lights...</span>
         <button id="wled-refresh" type="button" class="btn btn-outline-secondary btn-sm" title="Refresh rack pick lights"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i><span class="visually-hidden">Refresh rack pick lights</span></button>
         <button id="wled-off" type="button" class="btn btn-outline-secondary btn-sm" title="Turn off rack pick lights"><i class="bi bi-lightbulb-off" aria-hidden="true"></i><span class="visually-hidden">Turn off rack pick lights</span></button>
     </div>
-    <div id="wled-legend" class="d-flex flex-wrap gap-3 small mb-2" aria-label="Highlighted pick locations"></div>
+    <div id="wled-legend" class="d-flex flex-wrap gap-3 small mb-2 rack-pick-light-legend" aria-label="Highlighted pick locations"></div>
     {% endif %}
-    <div class="d-flex border border-1 rounded">
+    <div class="d-flex border border-1 rounded rack-workspace rack-pick-workspace">
     <table class="rack">
     <tbody>
         {% for cell in cells %} 
@@ -185,6 +265,60 @@
 {% endblock content %}
 {% block script %}
 <script> 
+    const presentationToggle = document.getElementById("rack-presentation-toggle");
+
+    function resizePresentationRack() {
+        if (!document.body.classList.contains("rack-presentation-mode")) return;
+        const rack = document.querySelector(".rack");
+        if (!rack || !rack.rows.length) return;
+        const columns = Math.max(...Array.from(rack.rows, row => row.cells.length));
+        const cellSize = Math.min(72, (window.innerWidth - 32) / columns, (window.innerHeight - 32) / rack.rows.length);
+        document.documentElement.style.setProperty("--rack-cell-size", `${Math.max(22, cellSize)}px`);
+    }
+
+    function setRackPresentationMode(enabled) {
+        document.body.classList.toggle("rack-presentation-mode", enabled);
+        presentationToggle.setAttribute("aria-pressed", String(enabled));
+        presentationToggle.setAttribute("aria-label", enabled ? "Exit full screen rack view" : "Show rack full screen");
+        presentationToggle.title = enabled ? "Exit full screen rack view" : "Show rack full screen";
+        presentationToggle.innerHTML = enabled
+            ? '<i class="bi bi-fullscreen-exit" aria-hidden="true"></i>'
+            : '<i class="bi bi-fullscreen" aria-hidden="true"></i>';
+        if (enabled) resizePresentationRack();
+        else document.documentElement.style.removeProperty("--rack-cell-size");
+    }
+
+    presentationToggle.addEventListener("click", async () => {
+        const entering = !document.body.classList.contains("rack-presentation-mode");
+        setRackPresentationMode(entering);
+        if (entering && document.documentElement.requestFullscreen && !document.fullscreenElement) {
+            try {
+                await document.documentElement.requestFullscreen();
+            } catch (error) {
+            }
+        } else if (!entering && document.fullscreenElement && document.exitFullscreen) {
+            try {
+                await document.exitFullscreen();
+            } catch (error) {
+            }
+        }
+    });
+
+    document.addEventListener("fullscreenchange", () => {
+        if (!document.fullscreenElement && document.body.classList.contains("rack-presentation-mode")) {
+            setRackPresentationMode(false);
+        }
+    });
+    document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && document.body.classList.contains("rack-presentation-mode")) {
+            setRackPresentationMode(false);
+            if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+        }
+    });
+    window.addEventListener("resize", resizePresentationRack);
+    if (new URLSearchParams(window.location.search).get("presentation") === "1") {
+        setRackPresentationMode(true);
+    }
 
     {% if wled_enabled and request_pk %}
     let wledActive = true;
