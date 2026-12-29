@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.41
+
+- Increase the maximum fullscreen rack cell size to 26px in inventory and picking views.
+
 ## 1.1.40
 
 - Use matching fullscreen rack sizing in inventory and picking, and center row and column labels.

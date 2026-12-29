@@ -277,7 +277,7 @@
         const rack = document.querySelector(".rack");
         if (!rack || !rack.rows.length) return;
         const columns = Math.max(...Array.from(rack.rows, row => row.cells.length));
-        const cellSize = Math.min(24, (window.innerWidth - 32) / columns, (window.innerHeight - 32) / rack.rows.length);
+        const cellSize = Math.min(26, (window.innerWidth - 32) / columns, (window.innerHeight - 32) / rack.rows.length);
         document.documentElement.style.setProperty("--rack-cell-size", `${Math.max(8, cellSize)}px`);
     }
 
