@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.40
+
+- Use matching fullscreen rack sizing in inventory and picking, and center row and column labels.
+
 ## 1.1.39
 
 - Remove leftover inventory page spacing in fullscreen mode so rack columns fit like the picking view.

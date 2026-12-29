@@ -83,6 +83,11 @@
         line-height: calc(var(--rack-cell-size, 24px) - 4px);
     }
 
+    .rack .rack-coordinate {
+        text-align: center;
+        vertical-align: middle;
+    }
+
     @keyframes pick-location-pulse {
         0%, 100% {
             outline-color: rgba(25, 135, 84, 0.95);
@@ -191,7 +196,7 @@
                 {% define cell.row as lastrow %}
                 </tr>
                 <tr>
-                <td class="disabled border-0" >{{ lastrow }}</td>
+                <td class="rack-coordinate disabled border-0">{{ lastrow }}</td>
             {% endif %}
             {% if cell.active %}
                 <td>
@@ -241,7 +246,7 @@
             {% if forloop.first %}
                 <td class="disabled border-0" ></td>
             {% endif %}
-            <td class="disabled border-0" >{{ forloop.counter }}</td>
+            <td class="rack-coordinate disabled border-0">{{ forloop.counter }}</td>
         {% endfor %}   
     </tbody>
     </table>
@@ -272,8 +277,8 @@
         const rack = document.querySelector(".rack");
         if (!rack || !rack.rows.length) return;
         const columns = Math.max(...Array.from(rack.rows, row => row.cells.length));
-        const cellSize = Math.min(72, (window.innerWidth - 32) / columns, (window.innerHeight - 32) / rack.rows.length);
-        document.documentElement.style.setProperty("--rack-cell-size", `${Math.max(22, cellSize)}px`);
+        const cellSize = Math.min(24, (window.innerWidth - 32) / columns, (window.innerHeight - 32) / rack.rows.length);
+        document.documentElement.style.setProperty("--rack-cell-size", `${Math.max(8, cellSize)}px`);
     }
 
     function setRackPresentationMode(enabled) {
