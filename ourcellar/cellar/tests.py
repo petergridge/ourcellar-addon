@@ -3233,6 +3233,8 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertContains(rack_page, 'id="infoModal"')
 		self.assertContains(rack_page, 'id="rack-presentation-toggle"')
 		self.assertContains(rack_page, 'body.rack-presentation-mode .rack-navigation')
+		self.assertContains(rack_page, 'body.rack-presentation-mode .rack-page-controls')
+		self.assertContains(rack_page, '<div class="container" id="rack-inventory-root">')
 		self.assertNotContains(rack_page, 'body.rack-presentation-mode #rack-inventory-root {\n        display: flex;')
 		self.assertNotContains(rack_page, 'background: transparent;')
 		self.assertContains(rack_page, 'function resizePresentationRack()')

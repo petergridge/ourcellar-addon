@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.39
+
+- Remove leftover inventory page spacing in fullscreen mode so rack columns fit like the picking view.
+
 ## 1.1.38
 
 - Match the inventory rack's fullscreen layout to the picking rack presentation.

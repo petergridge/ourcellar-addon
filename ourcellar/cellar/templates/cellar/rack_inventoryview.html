@@ -19,6 +19,7 @@
     }
 
     body.rack-presentation-mode .rack-navigation,
+    body.rack-presentation-mode .rack-page-controls,
     body.rack-presentation-mode .rack-page-heading,
     body.rack-presentation-mode .rack-search,
     body.rack-presentation-mode .rack-selector,
@@ -92,7 +93,7 @@
   {% navbar request.user 'cellar' %}
 </div>
 
-<div class="container app-content">
+<div class="container app-content rack-page-controls">
     <div class="page-header rack-page-heading">
     <h1>Rack inventory</h1>
   </div>
@@ -110,7 +111,7 @@
 
     <!-- Security token -->
     {% csrf_token %}
-<div class="container app-content pt-0" id="rack-inventory-root">
+<div class="container" id="rack-inventory-root">
 
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3 rack-view-toolbar">
         <div class="rack-selector">
