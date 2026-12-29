@@ -3203,6 +3203,10 @@ class DefaultCellarBootstrapTests(TestCase):
 			cellar=cellar,
 			name="Details Wine",
 			style=style,
+			bottle_volume_ml=750,
+			current_value="25.00",
+			sensory_notes="Cherry and spice",
+			sensory_notes_source="private source value",
 		)
 		inventory = Inventory.objects.create(
 			cellar=cellar,
@@ -3227,6 +3231,9 @@ class DefaultCellarBootstrapTests(TestCase):
 		rack_page = self.client.get("/cellar/r")
 		self.assertEqual(rack_page.status_code, 200)
 		self.assertContains(rack_page, 'id="infoModal"')
+		self.assertContains(rack_page, 'infoIcon.className = "bi bi-info-circle";')
+		self.assertContains(rack_page, 'function showProductDetails(product)')
+		self.assertNotContains(rack_page, 'renderDetailsTable("csr", ["Product", "Country", "State", "Region"]')
 		self.assertContains(rack_page, 'class="cell-pair inventory-cell"')
 		self.assertContains(rack_page, 'box-shadow: 0 0 0 1px #495057;')
 		self.assertContains(rack_page, 'data-bs-dismiss="modal">Close</button>')
@@ -3247,6 +3254,10 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertEqual(details["name"], "Details Wine")
 		self.assertEqual(str(details["year"]), "2020")
 		self.assertEqual(details["style"], "Details Style")
+		self.assertEqual(details["bottle_volume_ml"], 750)
+		self.assertEqual(details["current_value"], "25.00")
+		self.assertEqual(details["sensory_notes"], "Cherry and spice")
+		self.assertNotIn("sensory_notes_source", details)
 		self.assertEqual((details["row"], details["column"]), (1, 1))
 		self.assertNotIn("variety_data", details)
 		self.assertEqual([item["name"] for item in details["items"]], ["Details Wine", "Second Details Wine"])

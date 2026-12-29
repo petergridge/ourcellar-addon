@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.36
+
+- Replace the inventory popup's product and region table with an info icon and read-only product details.
+
 ## 1.1.35
 
 - Hide research source fields on product forms while preserving their saved values.

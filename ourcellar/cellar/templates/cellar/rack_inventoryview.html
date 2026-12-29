@@ -139,7 +139,7 @@
       <form id='info' action="" method="post">
           {% csrf_token %}
           <div class="modal-body">
-              <div id="csr" class="container d-flex" style="margin-top: 5px;" ></div>
+              <div id="csr" class="container" style="margin-top: 5px;" ></div>
             {{ form }}
           </div>
           <div class="modal-footer" id="footer">
@@ -155,8 +155,12 @@
 <script>
     const canPick = {{ can_manage_cellar|yesno:"true,false" }};
     const wledEnabled = {{ wled_enabled|yesno:"true,false" }};
+    let activeInfoCell = null;
+    let activeInfoUser = null;
 
     async function Info(cell,user,request_enabled) {
+        activeInfoCell = cell;
+        activeInfoUser = user;
         const url = `cellar/info/${cell}/`;
         const modalHeader = document.getElementById("modal-header");
         modalHeader.replaceChildren();
@@ -222,7 +226,21 @@
                 title.target = "_blank";
                 title.rel = "noopener noreferrer";
             }
-            details.append(title);
+            const titleRow = document.createElement("div");
+            titleRow.className = "d-flex align-items-center gap-2";
+            titleRow.append(title);
+            const infoButton = document.createElement("button");
+            infoButton.type = "button";
+            infoButton.className = "btn btn-sm btn-outline-secondary p-1 lh-1";
+            infoButton.title = `Read-only details for ${product.name}`;
+            infoButton.setAttribute("aria-label", `Read-only details for ${product.name}`);
+            const infoIcon = document.createElement("i");
+            infoIcon.className = "bi bi-info-circle";
+            infoIcon.setAttribute("aria-hidden", "true");
+            infoButton.append(infoIcon);
+            infoButton.addEventListener("click", () => showProductDetails(product));
+            titleRow.append(infoButton);
+            details.append(titleRow);
             const summary = document.createElement("div");
             summary.textContent = [
                 product.style,
@@ -285,33 +303,68 @@
             modalHeader.append(row);
         }
 
-        const renderDetailsTable = (containerId, headers, rows) => {
-            const container = document.getElementById(containerId);
-            container.replaceChildren();
-            if (!rows.length) return;
-            const table = document.createElement("table");
-            table.className = "table";
-            const head = table.createTHead().insertRow();
-            for (const header of headers) {
-                const cell = document.createElement("th");
-                cell.textContent = header;
-                head.append(cell);
-            }
-            const body = table.createTBody();
-            for (const row of rows) {
-                const tableRow = body.insertRow();
-                for (const value of row) {
-                    tableRow.insertCell().textContent = value ?? "";
-                }
-            }
-            container.append(table);
-        };
+    }
 
-        const regionRows = Array.from(products.values(), (productItems) => productItems[0])
-            .filter((item) => item.country || item.state || item.region)
-            .map((item) => [item.name, item.country, item.state, item.region]);
-        renderDetailsTable("csr", ["Product", "Country", "State", "Region"], regionRows);
+    function showProductDetails(product) {
+        const modalHeader = document.getElementById("modal-header");
+        const container = document.getElementById("csr");
+        modalHeader.replaceChildren();
+        container.replaceChildren();
 
+        const header = document.createElement("div");
+        header.className = "d-flex align-items-center justify-content-between gap-2";
+        const title = document.createElement("h2");
+        title.className = "h5 mb-0";
+        title.textContent = `${product.name} - ${product.year}`;
+        const backButton = document.createElement("button");
+        backButton.type = "button";
+        backButton.className = "btn btn-outline-secondary btn-sm";
+        backButton.innerHTML = '<i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Back to cell';
+        backButton.addEventListener("click", () => Info(activeInfoCell, activeInfoUser));
+        header.append(title, backButton);
+        modalHeader.append(header);
+
+        const values = [
+            ["Producer", product.vinyard],
+            ["Bottle size", product.bottle_volume_ml ? `${product.bottle_volume_ml} ml` : ""],
+            ["Style", product.style],
+            ["Country", product.country],
+            ["State", product.state],
+            ["Region", product.region],
+            ["Current value", product.current_value],
+            ["Drinking window", product.drinking_window],
+            ["Cellaring notes", product.cellaring_notes],
+            ["Sensory notes", product.sensory_notes],
+            ["Serving notes", product.serving_notes],
+            ["Ratings", product.ratings_notes],
+            ["Pricing", product.pricing_notes],
+        ].filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== "");
+        const list = document.createElement("dl");
+        list.className = "row mb-0";
+        for (const [label, value] of values) {
+            const term = document.createElement("dt");
+            term.className = "col-sm-4";
+            term.textContent = label;
+            const description = document.createElement("dd");
+            description.className = "col-sm-8 text-break";
+            description.textContent = value;
+            list.append(term, description);
+        }
+        if (product.url) {
+            const term = document.createElement("dt");
+            term.className = "col-sm-4";
+            term.textContent = "Producer website";
+            const description = document.createElement("dd");
+            description.className = "col-sm-8 text-break";
+            const link = document.createElement("a");
+            link.href = product.url;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.textContent = product.url;
+            description.append(link);
+            list.append(term, description);
+        }
+        container.append(list);
     }
 
     async function HighlightCell(cell, button) {
