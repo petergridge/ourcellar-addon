@@ -88,31 +88,42 @@
         vertical-align: middle;
     }
 
+    .rack td.pick-target-cell {
+        outline: 3px solid var(--pick-color);
+        outline-offset: -2px;
+    }
+
+    .rack td.pick-coordinate-highlight {
+        color: #111;
+        font-weight: 700;
+        text-shadow: 0 0 3px #fff, 0 0 3px #fff;
+    }
+
     @keyframes pick-location-pulse {
         0%, 100% {
-            outline-color: rgba(25, 135, 84, 0.95);
-            box-shadow: 0 0 0 2px rgba(25, 135, 84, 0.18);
+            outline-color: var(--pick-color, #198754);
+            box-shadow: 0 0 0 2px var(--pick-color, #198754);
         }
         50% {
-            outline-color: rgba(25, 135, 84, 0.35);
-            box-shadow: 0 0 0 5px rgba(25, 135, 84, 0.05);
+            outline-color: var(--pick-color, #198754);
+            box-shadow: 0 0 0 4px var(--pick-color, #198754);
         }
     }
 
     .rack .pick-highlight {
         position: relative;
         z-index: 1;
-        outline: 3px solid rgba(25, 135, 84, 0.95);
+        outline: 3px solid var(--pick-color, #198754);
         outline-offset: -2px;
-        box-shadow: 0 0 0 2px rgba(25, 135, 84, 0.18);
+        box-shadow: 0 0 0 2px var(--pick-color, #198754);
         animation: pick-location-pulse 1.5s ease-in-out infinite;
     }
 
     .rack .pick-highlight:hover,
     .rack .pick-highlight:focus-visible {
         animation: none;
-        outline-color: #0d6e45;
-        box-shadow: 0 0 0 5px rgba(25, 135, 84, 0.22);
+        outline-color: var(--pick-color, #198754);
+        box-shadow: 0 0 0 4px var(--pick-color, #198754);
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -189,17 +200,16 @@
     <tbody>
         {% for cell in cells %} 
             {% if forloop.first %}
-                {% define 1 as lastrow %}
                 <tr>
-            {% endif %}
-            {% if lastrow != cell.row %}
-                {% define cell.row as lastrow %}
+                <td class="rack-coordinate disabled border-0" data-pick-row="{{ cell.row }}">{{ cell.row }}</td>
+            {% elif lastrow != cell.row %}
                 </tr>
                 <tr>
-                <td class="rack-coordinate disabled border-0">{{ lastrow }}</td>
+                <td class="rack-coordinate disabled border-0" data-pick-row="{{ cell.row }}">{{ cell.row }}</td>
             {% endif %}
+            {% define cell.row as lastrow %}
             {% if cell.active %}
-                <td>
+                <td data-pick-cell-row="{{ cell.row }}" data-pick-cell-column="{{ cell.column }}">
                     {% if cell.inventory or cell.inventory2 %}
                     <div class="cell-pair{% if cell.inventory or cell.inventory2 %} inventory-cell{% endif %}{% if cell.capacity == 1 %} single-capacity{% endif %}">
                         {% if cell.pick_grouped %}
@@ -246,7 +256,7 @@
             {% if forloop.first %}
                 <td class="disabled border-0" ></td>
             {% endif %}
-            <td class="rack-coordinate disabled border-0">{{ forloop.counter }}</td>
+            <td class="rack-coordinate disabled border-0" data-pick-column="{{ forloop.counter }}">{{ forloop.counter }}</td>
         {% endfor %}   
     </tbody>
     </table>
@@ -267,9 +277,38 @@
     </div>
 </div>
 
+{{ pick_light_colors|json_script:"pick-light-colors" }}
 {% endblock content %}
 {% block script %}
 <script> 
+    const pickLightColors = JSON.parse(document.getElementById("pick-light-colors").textContent);
+
+    function updatePickHighlights() {
+        const cells = Array.from(document.querySelectorAll(".rack td[data-pick-cell-row]"));
+        const rowColors = new Map();
+        const columnColors = new Map();
+        let colorIndex = 0;
+        for (const cell of cells) {
+            cell.classList.remove("pick-target-cell");
+            cell.style.removeProperty("--pick-color");
+            if (!cell.querySelector(".pick-highlight.active") || colorIndex >= pickLightColors.length) continue;
+            const color = `#${pickLightColors[colorIndex++]}`;
+            cell.classList.add("pick-target-cell");
+            cell.style.setProperty("--pick-color", color);
+            for (const [colors, coordinate] of [[rowColors, cell.dataset.pickCellRow], [columnColors, cell.dataset.pickCellColumn]]) {
+                if (!colors.has(coordinate)) colors.set(coordinate, []);
+                colors.get(coordinate).push(color);
+            }
+        }
+        for (const label of document.querySelectorAll(".rack-coordinate[data-pick-row], .rack-coordinate[data-pick-column]")) {
+            const colors = label.dataset.pickRow ? rowColors.get(label.dataset.pickRow) : columnColors.get(label.dataset.pickColumn);
+            label.classList.toggle("pick-coordinate-highlight", Boolean(colors));
+            label.style.backgroundImage = colors ? `linear-gradient(to right, ${colors.map((color, index) =>
+                `${color} ${index * 100 / colors.length}% ${(index + 1) * 100 / colors.length}%`).join(", ")})` : "";
+        }
+    }
+
+    updatePickHighlights();
     const presentationToggle = document.getElementById("rack-presentation-toggle");
 
     function resizePresentationRack() {
@@ -452,6 +491,7 @@
             slotElement.classList.add('unused');
             slotElement.classList.remove('pick-highlight');
             slotElement.disabled = true;
+            if (!reloadAfterPick) updatePickHighlights();
                 {% if wled_enabled and request_pk %}
                 const lightUpdate = syncPickLights();
                 {% endif %}

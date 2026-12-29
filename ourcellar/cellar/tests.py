@@ -799,6 +799,12 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertContains(page, 'id="wled-refresh"')
 		self.assertContains(page, 'id="wled-off"')
 		self.assertContains(page, 'id="wled-legend"')
+		self.assertContains(page, 'id="pick-light-colors"')
+		self.assertEqual(page.context["pick_light_colors"], [color["hex"] for color in PICK_LIGHT_COLORS])
+		self.assertContains(page, f'data-pick-cell-row="{second_location.row}" data-pick-cell-column="{second_location.column}"')
+		self.assertContains(page, 'data-pick-row="2"')
+		self.assertContains(page, 'data-pick-column="2"')
+		self.assertContains(page, 'if (!reloadAfterPick) updatePickHighlights();')
 		self.assertContains(page, "result.total > result.cells.length")
 		self.assertContains(page, "cell.color_name")
 		url = f"/cellar/rack/{rack.pk}/wled/sync/"
@@ -877,6 +883,32 @@ class DefaultCellarBootstrapTests(TestCase):
 		])
 		self.assertEqual(response.json()["cells"][0]["color"], PICK_LIGHT_COLORS[0]["hex"])
 		sync.assert_called_once_with(settings_record, cells=[(coordinate, coordinate) for coordinate in range(6, 0, -1)])
+
+	def test_pick_highlight_data_handles_shared_coordinates_without_wled(self):
+		owner = User.objects.create_user(username="pick-highlight-shared-coordinates")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		rack = Rack.objects.get(cellar=cellar)
+		style = Style.objects.create(name="Pick Highlight Style", cellar=cellar)
+		product = Product.objects.create(cellar=cellar, name="Pick Highlight Wine", style=style)
+		pick_list = Request.objects.create(cellar=cellar)
+		for row, column in ((1, 1), (2, 1), (2, 2)):
+			location, _ = Location.objects.get_or_create(rack=rack, row=row, column=column)
+			bottle = Inventory.objects.create(cellar=cellar, product=product, status=Inventory.RESERVED, request=pick_list)
+			location.inventory = bottle
+			location.save(update_fields=["inventory"])
+			RequestInventory.objects.create(request=pick_list, location=location, inventory=bottle)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		page = self.client.get(f"/cellar/request/pick/{pick_list.pk}/")
+		self.assertEqual(page.status_code, 200)
+		self.assertEqual(page.context["pick_light_colors"], [color["hex"] for color in PICK_LIGHT_COLORS])
+		self.assertEqual([(cell.row, cell.column) for cell in page.context["cells"]], [(2, 1), (2, 2), (1, 1)])
+		self.assertContains(page, 'data-pick-row="2"', count=1)
+		self.assertContains(page, 'data-pick-column="1"', count=1)
+		self.assertContains(page, 'colors.get(coordinate).push(color)')
+		self.assertContains(page, 'linear-gradient(to right,')
+		self.assertNotContains(page, 'id="wled-status"')
 
 	def test_wled_sync_handles_offline_and_rejects_unauthorized_requests(self):
 		owner = User.objects.create_user(username="rack-wled-offline-owner")
@@ -3469,6 +3501,11 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertContains(inventory_page, ">2</span>")
 
 		pick_page = self.client.get(f"/cellar/request/pick/{pick_list.pk}/")
+		self.assertEqual(pick_page.context["pick_light_colors"], [color["hex"] for color in PICK_LIGHT_COLORS])
+		self.assertContains(pick_page, 'data-pick-row="1"')
+		self.assertContains(pick_page, 'data-pick-column="1"')
+		self.assertContains(pick_page, 'data-pick-cell-row="1" data-pick-cell-column="1"')
+		self.assertNotContains(pick_page, 'id="wled-status"')
 		self.assertContains(pick_page, '<div class="cell unused"></div>')
 		self.assertContains(pick_page, 'class="rack-slot active grouped-slot pick-highlight"')
 		self.assertContains(pick_page, 'data-pick-slots="1,2"')

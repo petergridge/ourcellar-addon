@@ -806,7 +806,7 @@ class RackPick(LoginRequiredMixin,UserPassesTestMixin,TemplateView):
                 'inventory__product__style',
                 'inventory2__product__style',
             ).all(). \
-                    filter(rack_id=rack_pk).order_by('-row','column')
+                    filter(rack_id=rack_pk).order_by('-row','column','pk')
         for cell in cell_inventory:
             occupied = [
                 (slot, inventory)
@@ -829,6 +829,7 @@ class RackPick(LoginRequiredMixin,UserPassesTestMixin,TemplateView):
             'cells': cell_inventory,
             'request_pk': request_pk,
             'rack_pk': rack_pk,
+            'pick_light_colors': [color['hex'] for color in PICK_LIGHT_COLORS],
             'wled_enabled': models.RackWLEDSettings.objects.filter(rack_id=rack_pk, enabled=True).exists(),
             'rows': rows,
             'columnsrange': range(columns),

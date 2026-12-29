@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.42
+
+- Highlight pick cells and their row and column labels using the matching WLED colors.
+- Show multiple colors on shared coordinates and refresh highlights after a pick.
+
 ## 1.1.41
 
 - Increase the maximum fullscreen rack cell size to 26px in inventory and picking views.
