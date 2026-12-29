@@ -50,11 +50,13 @@
 
     body.rack-presentation-mode .rack-workspace {
         display: flex;
+        box-sizing: border-box;
         width: 100%;
         height: 100%;
         align-items: center;
         justify-content: center;
         overflow: auto;
+        padding: 3.5rem 1rem 1rem;
         border: 0 !important;
         border-radius: 0 !important;
     }
@@ -153,15 +155,14 @@
         <tbody>
             {% for cell in cells %} 
                 {% if forloop.first %}
-                    {% define 1 as lastrow %}
                     <tr>
-                {% endif %}
-                {% if lastrow != cell.row %}
-                    {% define cell.row as lastrow %}
+                    <td class="rack-coordinate disabled border-0">{{ cell.row }}</td>
+                {% elif lastrow != cell.row %}
                     </tr>
                     <tr>
-                    <td class="rack-coordinate disabled border-0">{{ lastrow }}</td>
+                    <td class="rack-coordinate disabled border-0">{{ cell.row }}</td>
                 {% endif %}
+                {% define cell.row as lastrow %}
                 {% if cell.active %}
 
                     {% if cell.inventory or cell.inventory2 %}
@@ -193,12 +194,14 @@
                 {% endif %} 
             {% endfor %}
             </tr>
+            <tr>
             {% for n in columnsrange %}
                 {% if forloop.first %}
                     <td class="disabled border-0" ></td>
                 {% endif %}
                 <td class="rack-coordinate disabled border-0">{{ forloop.counter }}</td>
             {% endfor %}   
+            </tr>
         </tbody>
     </table>
 </div>
@@ -247,9 +250,18 @@
         if (!document.body.classList.contains("rack-presentation-mode")) return;
         const rack = document.querySelector(".rack");
         if (!rack || !rack.rows.length) return;
+        const workspace = rack.closest(".rack-workspace");
+        const workspaceStyle = window.getComputedStyle(workspace);
+        const [horizontalSpacing, verticalSpacing = horizontalSpacing] = window.getComputedStyle(rack).borderSpacing.split(" ").map(parseFloat);
         const columns = Math.max(...Array.from(rack.rows, row => row.cells.length));
         const rows = rack.rows.length;
-        const cellSize = Math.min(26, (window.innerWidth - 32) / columns, (window.innerHeight - 32) / rows);
+        const availableWidth = workspace.clientWidth - parseFloat(workspaceStyle.paddingLeft) - parseFloat(workspaceStyle.paddingRight);
+        const availableHeight = workspace.clientHeight - parseFloat(workspaceStyle.paddingTop) - parseFloat(workspaceStyle.paddingBottom);
+        const cellSize = Math.floor(Math.min(
+            48,
+            (availableWidth - (columns + 1) * horizontalSpacing) / columns,
+            (availableHeight - (rows + 1) * verticalSpacing) / rows,
+        ));
         document.documentElement.style.setProperty("--rack-cell-size", `${Math.max(8, cellSize)}px`);
     }
 

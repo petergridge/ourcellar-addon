@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.43
+
+- Fit fullscreen inventory and picking racks to the available screen, with a 48px maximum cell size for smaller racks.
+- Align rack coordinate rows consistently between the two views.
+
 ## 1.1.42
 
 - Highlight pick cells and their row and column labels using the matching WLED colors.
