@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.38
+
+- Match the inventory rack's fullscreen layout to the picking rack presentation.
+
 ## 1.1.37
 
 - Add fullscreen presentation for inventory and picking racks, with inventory-to-picking navigation opening rack-only mode.

@@ -3233,6 +3233,8 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertContains(rack_page, 'id="infoModal"')
 		self.assertContains(rack_page, 'id="rack-presentation-toggle"')
 		self.assertContains(rack_page, 'body.rack-presentation-mode .rack-navigation')
+		self.assertNotContains(rack_page, 'body.rack-presentation-mode #rack-inventory-root {\n        display: flex;')
+		self.assertNotContains(rack_page, 'background: transparent;')
 		self.assertContains(rack_page, 'function resizePresentationRack()')
 		self.assertContains(rack_page, 'event.key === "Escape"')
 		self.assertContains(rack_page, 'infoIcon.className = "bi bi-info-circle";')
