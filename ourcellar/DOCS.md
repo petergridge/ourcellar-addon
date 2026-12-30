@@ -54,8 +54,10 @@ Open **Products** and choose **Add product**. Enter the product's stable details
 name, year, vineyard, region, style, current value, and producer website where
 useful.
 
-If label scanning is configured, select **Capture label** on an iPad or Android
-device, take a clear photo, and choose **Read label**. Review every extracted
+If label scanning is configured, select **Front label** or **Back label** on an
+iPad or Android device, take a clear photo, and choose **Read label**. The scan
+options expand when an image is selected; select **Scan bottle label** to open
+or close them manually. Review every extracted
 field before saving. AI is helpful, but it has not tasted the wine and may still
 mistake a decorative word for the actual product name.
 
@@ -67,7 +69,8 @@ for the scan; saving the replacement still requires selecting **Save label image
 and saving the product.
 
 After label review, **Find wine details** is available as an optional OpenAI web
-search. Select cellaring, sensory, serving, ratings, or pricing. It sends the
+search. Expand **OpenAI wine research** to select cellaring, sensory, serving,
+ratings, or pricing. It sends the
 reviewed wine name, vintage, vineyard/producer, region and selected categories;
 pricing also requires a bottle size in millilitres. Searches may incur provider
 charges and can return uncertain or incorrect information. The result includes

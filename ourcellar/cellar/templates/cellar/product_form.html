@@ -17,6 +17,45 @@
     object-fit: contain;
     background: #f7f8f7;
   }
+  .product-assist {
+    border-bottom: 1px solid var(--ha-border);
+    padding-bottom: 0.75rem;
+  }
+  .product-assist-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ha-text);
+    font-weight: 650;
+    text-align: left;
+  }
+  .product-assist-toggle[aria-expanded="true"] .bi-chevron-right {
+    transform: rotate(90deg);
+  }
+  .product-assist-content {
+    padding-top: 0.5rem;
+  }
+  @media (pointer: coarse) {
+    .product-assist-content .form-check {
+      display: flex;
+      min-height: 44px;
+      align-items: center;
+      column-gap: 0.4rem;
+    }
+    .product-assist-content .form-check-input {
+      flex-shrink: 0;
+      margin-top: 0;
+    }
+    .product-assist-content .form-check-label {
+      display: inline-flex;
+      min-height: 44px;
+      align-items: center;
+    }
+  }
 </style>
 <div class="container">
   {% navbar request.user 'cellar' %}
@@ -31,13 +70,14 @@
     <form method="POST" class="form-panel" id="product-form" enctype="multipart/form-data">
     {% csrf_token %}
     {% if vision_enabled %}
-    <section class="form-panel mb-3" aria-labelledby="label-scan-title">
-        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-            <div>
-                <h2 id="label-scan-title" class="h5 mb-1">Scan bottle label</h2>
-                <p class="text-body-secondary mb-0">Use the iPad camera or choose a photo. Review every extracted value before saving.</p>
-            </div>
-            <div class="d-flex flex-wrap gap-2">
+    <section class="product-assist mb-3" aria-labelledby="label-scan-title">
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <h2 id="label-scan-title" class="h6 mb-0">
+          <button class="product-assist-toggle" id="label-scan-toggle" type="button" aria-controls="label-scan-content" aria-expanded="{% if request.POST.create_style or request.POST.create_region %}true{% else %}false{% endif %}">
+            <i class="bi bi-chevron-right" aria-hidden="true"></i>Scan bottle label
+          </button>
+        </h2>
+        <div class="d-flex flex-wrap align-items-center gap-2">
                 <label class="btn btn-outline-primary btn-sm mb-0" for="front-label-image">
                     <i class="bi bi-camera me-1" aria-hidden="true"></i>Front label
                 </label>
@@ -46,8 +86,18 @@
                     <i class="bi bi-camera me-1" aria-hidden="true"></i>Back label
                 </label>
                 <input class="visually-hidden" id="back-label-image" name="back_label_image" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">
+                <button class="btn btn-primary btn-sm" id="analyze-label" type="button"
+                  data-product-id="{{ form.instance.pk|default:'' }}"
+                  data-saved-front="{% if label_images.front %}true{% else %}false{% endif %}"
+                  data-saved-back="{% if label_images.back %}true{% else %}false{% endif %}"
+                  {% if not label_images.front and not label_images.back %}disabled{% endif %}>
+                  <i class="bi bi-stars me-1" aria-hidden="true"></i>Read label
+                </button>
             </div>
         </div>
+        <span class="small text-body-secondary" id="label-scan-status" role="status"></span>
+        <div id="label-scan-content" class="product-assist-content" {% if not request.POST.create_style and not request.POST.create_region %}hidden{% endif %}>
+        <p class="small text-body-secondary mb-2">Review every extracted value before saving.</p>
         <div class="row g-3 mb-3" id="label-preview-wrap">
             <div class="col-md-6 d-none" id="front-preview-wrap">
                 <div class="small text-body-secondary mb-1">Front label</div>
@@ -61,16 +111,6 @@
         <div class="form-check mb-3">
             <input class="form-check-input" type="checkbox" id="save-label-images" name="save_label_images">
             <label class="form-check-label" for="save-label-images">Save label images with this product</label>
-        </div>
-        <div class="page-actions">
-                <button class="btn btn-primary btn-sm" id="analyze-label" type="button"
-                  data-product-id="{{ form.instance.pk|default:'' }}"
-                  data-saved-front="{% if label_images.front %}true{% else %}false{% endif %}"
-                  data-saved-back="{% if label_images.back %}true{% else %}false{% endif %}"
-                  {% if not label_images.front and not label_images.back %}disabled{% endif %}>
-                <i class="bi bi-stars me-1" aria-hidden="true"></i>Read label
-            </button>
-            <span class="small text-body-secondary" id="label-scan-status" role="status"></span>
         </div>
         <div id="label-suggestions" class="alert alert-info d-none mt-3 mb-0" role="status"></div>
         <div id="catalog-create-options" class="alert alert-light border {% if not request.POST.create_style and not request.POST.create_region %}d-none{% endif %} mt-3 mb-0">
@@ -94,17 +134,20 @@
             <summary>Text read from label</summary>
             <pre class="small mt-2 mb-0 text-wrap" id="label-text-content"></pre>
         </details>
+        </div>
     </section>
-    <section class="form-panel mb-3" aria-labelledby="wine-details-title">
-        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-            <div>
-                <h2 id="wine-details-title" class="h5 mb-1">OpenAI wine research</h2>
-                <p class="text-body-secondary mb-0">Search only when requested. Review sources before saving.</p>
-            </div>
+      <section class="product-assist mb-3" aria-labelledby="wine-details-title">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+          <h2 id="wine-details-title" class="h6 mb-0">
+            <button class="product-assist-toggle" id="wine-details-toggle" type="button" aria-controls="wine-details-content" aria-expanded="false">
+              <i class="bi bi-chevron-right" aria-hidden="true"></i>OpenAI wine research
+            </button>
+          </h2>
             <button class="btn btn-outline-primary btn-sm" id="find-wine-details" type="button">
                 <i class="bi bi-search me-1" aria-hidden="true"></i>Find wine details
             </button>
         </div>
+        <div id="wine-details-content" class="product-assist-content" hidden>
         <fieldset class="mb-3">
           <legend class="fs-6">Research categories</legend>
           <div class="d-flex flex-wrap gap-3">
@@ -132,10 +175,11 @@
                 <button class="btn btn-outline-secondary btn-sm" type="button" data-wine-field="pricing_notes">Apply pricing</button>
             </div>
         </div>
+        </div>
     </section>
     {% endif %}
     {% if form.instance.pk and label_images %}
-    <section class="form-panel mb-3" aria-label="Saved bottle labels">
+    <section class="product-assist mb-3" aria-label="Saved bottle labels">
         <h2 class="h5 mb-3">Saved bottle labels</h2>
         <div class="label-thumbnail-strip">
             {% for side, label_image in label_images.items %}
@@ -169,6 +213,16 @@
 
 {% block script %}
 <script>
+  function setAssistPanelOpen(toggle, open) {
+    const panel = document.getElementById(toggle.getAttribute('aria-controls'));
+    panel.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+  }
+
+  document.querySelectorAll('.product-assist-toggle').forEach(toggle => {
+    toggle.addEventListener('click', () => setAssistPanelOpen(toggle, toggle.getAttribute('aria-expanded') !== 'true'));
+  });
+
   const wineSearchButton = document.getElementById('find-wine-details');
   if (wineSearchButton) {
     const wineStatus = document.getElementById('wine-details-status');
@@ -213,6 +267,7 @@
     }
 
     wineSearchButton.addEventListener('click', async () => {
+      setAssistPanelOpen(document.getElementById('wine-details-toggle'), true);
       const identity = wineIdentity();
       if (!identity.name || !identity.year) {
         wineStatus.textContent = 'Enter the wine name and vintage or NV before searching.';
@@ -371,6 +426,7 @@
       const image = input.files[0];
       previewWrap.classList.toggle('d-none', !image);
       if (image) {
+        setAssistPanelOpen(document.getElementById('label-scan-toggle'), true);
         const previewUrl = URL.createObjectURL(image);
         previewUrls.set(preview, previewUrl);
         preview.src = previewUrl;
@@ -387,6 +443,7 @@
     analyzeButton.addEventListener('click', async function () {
       const frontImage = frontInput.files[0];
       if (!hasLabelImage()) return;
+      setAssistPanelOpen(document.getElementById('label-scan-toggle'), true);
       analyzeButton.disabled = true;
       scanStatus.textContent = 'Reading label...';
       suggestions.classList.add('d-none');

@@ -242,6 +242,21 @@ class WineResearchTests(TestCase):
 			self.assertContains(response, f'id="id_{field}"')
 			self.assertContains(response, f'data-wine-field="{field}"')
 		self.assertContains(response, 'id="research-volume"')
+		self.assertContains(response, 'id="label-scan-content" class="product-assist-content" hidden')
+		self.assertContains(response, 'id="wine-details-content" class="product-assist-content" hidden')
+		self.assertContains(response, 'aria-controls="label-scan-content" aria-expanded="false"')
+		self.assertContains(response, 'aria-controls="wine-details-content" aria-expanded="false"')
+
+	def test_label_panel_reopens_for_catalog_creation_after_validation_error(self):
+		response = self.client.post("/cellar/product/add/", {
+			"name": "Invalid vintage", "year": "1949", "cellar": self.cellar.pk,
+			"style": "", "csr": "", "current_value": "0", "create_style": "on",
+			"create_style_name": "New style", "vinyard": "", "producer_url": "",
+		})
+		self.assertEqual(response.status_code, 200)
+		self.assertContains(response, 'aria-controls="label-scan-content" aria-expanded="true"')
+		self.assertNotContains(response, 'id="label-scan-content" class="product-assist-content" hidden')
+		self.assertContains(response, 'id="create-style-name" name="create_style_name" value="New style"')
 
 	def test_product_form_persists_applied_details_and_sources(self):
 		response = self.client.post("/cellar/product/add/", {
@@ -596,6 +611,7 @@ class DefaultCellarBootstrapTests(TestCase):
 			with self.subTest(path=path):
 				response = self.client.get(path)
 				self.assertEqual(response.status_code, 200)
+				self.assertContains(response, '<meta name="viewport" content="width=device-width, initial-scale=1">')
 				navigation = response.content.decode().split("</nav>", 1)[0]
 				self.assertNotIn(">Cellars</a>", navigation)
 				self.assertNotIn("/cellar/cellar/set/", navigation)
@@ -2888,6 +2904,8 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertSetEqual(set(response.context["matching_product_ids"]), {matching_product.pk})
 		self.assertContains(response, "search-match")
 		self.assertContains(response, "search-dim")
+		self.assertContains(response, 'id="rack-search-form" method="get"')
+		self.assertContains(response, 'form="rack-search-form"', count=2)
 
 	def test_style_archive_posts_and_redirects_to_style_list(self):
 		owner = User.objects.create_user(username="style-archive-user")

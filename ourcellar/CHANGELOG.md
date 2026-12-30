@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.44
+
+- Make navigation, tables, and rack and product toolbars more compact while retaining touch-friendly controls.
+- Make product label scanning and wine research options expandable.
+
 ## 1.1.43
 
 - Fit fullscreen inventory and picking racks to the available screen, with a 48px maximum cell size for smaller racks.

@@ -95,6 +95,40 @@
         text-align: center;
         vertical-align: middle;
     }
+
+    .rack-view-toolbar .rack-selector {
+        flex: 0 1 12rem;
+        min-width: 0;
+        margin-bottom: 0;
+    }
+
+    .rack-page-controls {
+        padding-bottom: 0;
+    }
+
+    .rack-view-toolbar .rack-search {
+        flex: 1 1 16rem;
+        max-width: 28rem;
+        min-width: 0;
+    }
+
+    .rack-view-toolbar .rack-search input {
+        min-width: 0;
+    }
+
+    @media (max-width: 767.98px) {
+        .rack-view-toolbar .rack-pick-list-control {
+            order: 1;
+        }
+        .rack-view-toolbar #rack-presentation-toggle {
+            order: 2;
+        }
+        .rack-view-toolbar .rack-search {
+            order: 3;
+            flex: 1 1 100%;
+            max-width: none;
+        }
+    }
 </style>
 <div class="container rack-navigation">
   {% navbar request.user 'cellar' %}
@@ -104,15 +138,7 @@
     <div class="page-header rack-page-heading">
     <h1>Rack inventory</h1>
   </div>
-    <form method="get" class="d-flex gap-2 my-3 rack-search" role="search">
-        <label class="visually-hidden" for="inventory-search">Search inventory</label>
-        <input id="inventory-search" class="form-control" type="search" name="ex"
-            value="{{ request.GET.ex }}" placeholder="Name, year, or style in this rack">
-        <button class="btn btn-outline-primary" type="submit">Search</button>
-        {% if request.GET.ex %}
-        <a class="btn btn-outline-secondary" href="{{ request.path }}">Clear</a>
-        {% endif %}
-    </form>
+    <form id="rack-search-form" method="get"></form>
 </div>
 <form  method="POST" autocomplete="off" id="submit" name="submit">
 
@@ -120,7 +146,7 @@
     {% csrf_token %}
 <div class="container" id="rack-inventory-root">
 
-    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3 rack-view-toolbar">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2 rack-view-toolbar">
         <div class="rack-selector">
             <ul class="nav nav-tabs flex-nowrap">
             {% for i in request.session.racks %}
@@ -135,6 +161,15 @@
                 {% endif %}
             {% endfor %}
             </ul>
+        </div>
+        <div class="d-flex gap-2 rack-search" role="search">
+            <label class="visually-hidden" for="inventory-search">Search inventory</label>
+            <input id="inventory-search" class="form-control" type="search" name="ex" form="rack-search-form"
+                value="{{ request.GET.ex }}" placeholder="Name, year, or style in this rack">
+            <button class="btn btn-outline-primary" type="submit" form="rack-search-form">Search</button>
+            {% if request.GET.ex %}
+            <a class="btn btn-outline-secondary" href="{{ request.path }}">Clear</a>
+            {% endif %}
         </div>
         {% if can_manage_cellar and active_pick_list %}
         <div class="form-check form-switch mb-0 rack-pick-list-control">
@@ -245,6 +280,14 @@
     const canPick = {{ can_manage_cellar|yesno:"true,false" }};
     const wledEnabled = {{ wled_enabled|yesno:"true,false" }};
     const presentationToggle = document.getElementById("rack-presentation-toggle");
+    const rackTabs = document.querySelector(".rack-selector .nav-tabs");
+    const activeRackTab = rackTabs && rackTabs.querySelector(".nav-link.active");
+    if (activeRackTab) {
+        const tabBounds = activeRackTab.getBoundingClientRect();
+        const listBounds = rackTabs.getBoundingClientRect();
+        if (tabBounds.left < listBounds.left) rackTabs.scrollLeft += tabBounds.left - listBounds.left;
+        else if (tabBounds.right > listBounds.right) rackTabs.scrollLeft += tabBounds.right - listBounds.right;
+    }
 
     function resizePresentationRack() {
         if (!document.body.classList.contains("rack-presentation-mode")) return;
