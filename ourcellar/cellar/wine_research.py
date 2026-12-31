@@ -94,8 +94,10 @@ def find_wine_details(identity):
             'Do not rely on Vivino or other user-rating aggregators as the sole source. '
             'For cellaring research, return drinking_window_start and drinking_window_end as explicit numeric years supported by sourced evidence. '
             'Use inclusive boundaries: start is the earliest year in the drinking period and end is the latest year. '
-            'For a single-year period, set both values to that same year. For an open-ended or free-form statement, leave both values null; do not infer the current year or substitute it for a missing boundary. '
-            'Never set a start greater than end. If the source gives no dependable four-digit boundaries, leave both values null.'
+            'Convert relative ageing statements from the exact matched vintage year. For example, a sourced 5 to 15 year period for vintage 2021 is 2026 to 2036. '
+            'For a single-year period, set both values to that same year. For an open-ended statement that gives no dependable lower and upper age, leave both values null; do not infer the current year or substitute it for a missing boundary. '
+            'If an article says “at least 10 years” or gives only a lower age, calculate only when both boundaries can be established; otherwise leave the values null. '
+            'Never set a start greater than end. If the source gives no dependable numeric boundaries, leave both values null.'
         ),
         'input': (
             f"Producer/vineyard: {identity.get('vinyard', '')}\n"

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.55
+
+- Convert sourced relative ageing ranges into numeric start and end years from the matched vintage.
+
 ## 1.1.54
 
 - Log returned wine-research JSON and resolved drinking-window boundaries for debugging.

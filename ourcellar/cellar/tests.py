@@ -273,6 +273,19 @@ class WineResearchTests(TestCase):
 		self.assertEqual(invalid["drinking_window_start"], "")
 		self.assertEqual(invalid["drinking_window_end"], "")
 
+		provider_response.__enter__.return_value.read.return_value = json.dumps({
+			"status": "completed",
+			"output": [
+				{"type": "web_search_call", "status": "completed"},
+				{"type": "message", "content": [{"type": "output_text", "text": '{"match_status":"confirmed","matched_name":"Houghton C.W. Ferguson Cabernet Sauvignon Malbec","matched_vintage":"2021","drinking_window_start":2026,"drinking_window_end":2036,"cellaring_notes":"Houghton recommends cellaring for 5 to 15 years."}', "annotations": [{"type": "url_citation", "url": "https://houghton-wines.com.au/products/2021-houghton-cw-ferguson-cabernet-sauvignon-malbec", "title": "Houghton"}]}]},
+			],
+		}).encode()
+		with patch("cellar.wine_research.request.build_opener") as opener:
+			opener.return_value.open.return_value = provider_response
+			relative = find_wine_details({"name": "C.W. Ferguson", "year": "2021", "vinyard": "Houghton", "categories": ["cellaring"]})
+		self.assertEqual(relative["drinking_window_start"], "2026")
+		self.assertEqual(relative["drinking_window_end"], "2036")
+
 	def test_selected_categories_and_matching_guards(self):
 		identity = {"name": "Wine", "year": "2020", "barcode": "0123456789012", "categories": ["sensory", "pricing"], "bottle_volume_ml": "750"}
 		result = {"match_status": "confirmed", "matched_name": "Wine", "matched_vintage": "2020", "matched_bottle_volume_ml": "750", "sensory_notes": "Cherry", "pricing_notes": "$20"}
