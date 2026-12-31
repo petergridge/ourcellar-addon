@@ -247,10 +247,6 @@ class Product_Form(forms.ModelForm):
         end = cleaned_data.get('drinking_window_end')
         if start is not None and end is not None and end < start:
             self.add_error('drinking_window_end', 'End year cannot be earlier than start year.')
-        elif start is not None:
-            cleaned_data['drinking_window'] = str(start) if end in (None, start) else f'{start}-{end}'
-        elif end is not None:
-            cleaned_data['drinking_window'] = str(end)
         return cleaned_data
    # producer_url = forms.CharChar(help_text='producer.com.au',widget=forms.TextInput(attrs={"class":"p-1 form-control"}))
 
@@ -266,7 +262,6 @@ class Product_Form(forms.ModelForm):
             'style',
             'current_value',
             'producer_url',
-            'drinking_window',
             'drinking_window_start',
             'drinking_window_end',
             'drinking_window_source',
@@ -285,7 +280,6 @@ class Product_Form(forms.ModelForm):
             'bottle_volume_ml': forms.NumberInput(attrs={"class":"p-1 form-control", "min": 1, "max": 30000}),
             'vinyard': forms.TextInput(attrs={"class":"p-1 form-control"}),
             'producer_url': forms.TextInput(attrs={"class":"p-1 form-control",'placeholder': 'Search'}),
-            'drinking_window': forms.HiddenInput(),
             'cellaring_notes': forms.Textarea(attrs={"class":"p-1 form-control", "rows": 3}),
             **{field: forms.HiddenInput() for field in PRODUCT_SOURCE_FIELDS},
             **{field: forms.Textarea(attrs={"class":"p-1 form-control", "rows": 2}) for field in (
@@ -334,10 +328,6 @@ class Product_Update_Form(forms.ModelForm):
         end = cleaned_data.get('drinking_window_end')
         if start is not None and end is not None and end < start:
             self.add_error('drinking_window_end', 'End year cannot be earlier than start year.')
-        elif start is not None:
-            cleaned_data['drinking_window'] = str(start) if end in (None, start) else f'{start}-{end}'
-        elif end is not None:
-            cleaned_data['drinking_window'] = str(end)
         for field in PRODUCT_SOURCE_FIELDS:
             if field not in self.data:
                 cleaned_data[field] = getattr(self.instance, field)
@@ -357,7 +347,6 @@ class Product_Update_Form(forms.ModelForm):
             'style',
             'current_value',
             'producer_url',
-            'drinking_window',
             'drinking_window_start',
             'drinking_window_end',
             'drinking_window_source',
@@ -376,7 +365,6 @@ class Product_Update_Form(forms.ModelForm):
             'bottle_volume_ml': forms.NumberInput(attrs={"class":"p-1 form-control", "min": 1, "max": 30000}),
             'vinyard': forms.TextInput(attrs={"class":"p-1 form-control"}),
             'producer_url': forms.TextInput(attrs={"class":"p-1 form-control",'placeholder': 'example.com.au'}),
-            'drinking_window': forms.HiddenInput(),
             'cellaring_notes': forms.Textarea(attrs={"class":"p-1 form-control", "rows": 3}),
             **{field: forms.HiddenInput() for field in PRODUCT_SOURCE_FIELDS},
             **{field: forms.Textarea(attrs={"class":"p-1 form-control", "rows": 2}) for field in (

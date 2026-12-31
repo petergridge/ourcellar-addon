@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.51
+
+- Refactor drinking windows to numeric start and end years only, removing free-text storage and search.
+- Improve Drinkable now for complete, partial, and unknown numeric windows.
+
 ## 1.1.50
 
 - Return drinking-window start and end years from wine research and apply them to the structured product fields.

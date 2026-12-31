@@ -189,7 +189,7 @@
             <div id="wine-details-match" class="small text-body-secondary mb-2"></div>
             <div id="wine-details-result" class="border rounded p-3 mb-3" style="white-space: pre-wrap; overflow-wrap: anywhere;"></div>
             <div class="d-flex flex-wrap gap-2">
-                <button class="btn btn-outline-secondary btn-sm" type="button" data-wine-field="drinking_window">Apply drinking window</button>
+                <button class="btn btn-outline-secondary btn-sm" type="button" data-wine-field="drinking_window_start">Apply drinking window</button>
                 <button class="btn btn-outline-secondary btn-sm" type="button" data-wine-field="cellaring_notes">Apply cellaring notes</button>
                 <button class="btn btn-outline-secondary btn-sm" type="button" data-wine-field="sensory_notes">Apply sensory notes</button>
                 <button class="btn btn-outline-secondary btn-sm" type="button" data-wine-field="serving_notes">Apply serving notes</button>
@@ -261,7 +261,7 @@
       previousProductVolume = productVolume.value;
     });
     const fieldLabels = {
-      drinking_window: 'Drinking window', cellaring_notes: 'Cellaring', sensory_notes: 'Sensory',
+      drinking_window_start: 'Drinking window', cellaring_notes: 'Cellaring', sensory_notes: 'Sensory',
       serving_notes: 'Serving', ratings_notes: 'Ratings', pricing_notes: 'Pricing',
     };
     let wineSource = '';
@@ -371,10 +371,10 @@
           wineStatus.textContent = 'No detail is available for this field.';
           return;
         }
-        if ((button.dataset.wineField === 'drinking_window' && (document.getElementById('id_drinking_window_start').value || document.getElementById('id_drinking_window_end').value)) || (button.dataset.wineField !== 'drinking_window' && field.value.trim())) {
+        if ((button.dataset.wineField === 'drinking_window_start' && (document.getElementById('id_drinking_window_start').value || document.getElementById('id_drinking_window_end').value)) || (button.dataset.wineField !== 'drinking_window_start' && field.value.trim())) {
           if (!window.confirm('Replace the existing value and source?')) return;
         }
-        if (button.dataset.wineField === 'drinking_window') {
+        if (button.dataset.wineField === 'drinking_window_start') {
           const start = wineDetails.drinking_window_start || '';
           const end = wineDetails.drinking_window_end || '';
           document.getElementById('id_drinking_window_start').value = /^\d{4}$/.test(start) ? start : '';

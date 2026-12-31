@@ -152,11 +152,11 @@ class WineResearchTests(TestCase):
 	def test_search_does_not_change_product_until_explicit_apply(self):
 		product = Product.objects.create(
 			cellar=self.cellar, name="Research Wine", year="2020", style=self.style,
-			drinking_window="Existing window", cellaring_notes="Existing notes",
+			cellaring_notes="Existing notes",
 		)
 		with patch("cellar.views.find_wine_details", return_value={
 			"match_status": "confirmed", "matched_name": "Research Wine", "matched_vintage": "2020",
-			"drinking_window": "2025-2035", "drinking_window_start": 2025, "drinking_window_end": 2035, "cellaring_notes": "Store at 12 C",
+			"drinking_window_start": 2025, "drinking_window_end": 2035, "cellaring_notes": "Store at 12 C",
 			"citations": [{"title": "Producer", "url": "https://example.com/wine"}],
 		}) as search:
 			response = self.client.post("/cellar/product/find-wine-details/", {
@@ -165,7 +165,7 @@ class WineResearchTests(TestCase):
 		self.assertEqual(response.status_code, 200)
 		search.assert_called_once()
 		product.refresh_from_db()
-		self.assertEqual(product.drinking_window, "Existing window")
+
 		self.assertEqual(product.cellaring_notes, "Existing notes")
 		self.assertEqual(response.json()["citations"][0]["url"], "https://example.com/wine")
 
@@ -175,7 +175,7 @@ class WineResearchTests(TestCase):
 			"status": "completed",
 			"output": [
 				{"type": "web_search_call", "status": "completed"},
-				{"type": "message", "content": [{"type": "output_text", "text": '{"match_status":"uncertain","matched_name":"","matched_vintage":"","drinking_window":"","cellaring_notes":""}', "annotations": [{"type": "url_citation", "url": "https://example.com/wine", "title": "Source"}]}]},
+				{"type": "message", "content": [{"type": "output_text", "text": '{"match_status":"uncertain","matched_name":"","matched_vintage":"","drinking_window_start":"","drinking_window_end":"","cellaring_notes":""}', "annotations": [{"type": "url_citation", "url": "https://example.com/wine", "title": "Source"}]}]},
 			],
 		}).encode()
 		for research_model, expected_model in (("research-model", "research-model"), ("", "vision-model")):
@@ -193,13 +193,13 @@ class WineResearchTests(TestCase):
 			"status": "completed",
 			"output": [
 				{"type": "web_search_call", "status": "completed"},
-				{"type": "message", "content": [{"type": "output_text", "text": '{"match_status":"confirmed","matched_name":"Wine","matched_vintage":"2020","drinking_window":"2025-2035","drinking_window_start":"2025","drinking_window_end":"2035","cellaring_notes":"Store cool"}', "annotations": [{"type": "url_citation", "url": "https://example.com/wine", "title": "Source"}]}]},
+				{"type": "message", "content": [{"type": "output_text", "text": '{"match_status":"confirmed","matched_name":"Wine","matched_vintage":"2020","drinking_window_start":"2025","drinking_window_end":"2035","cellaring_notes":"Store cool"}', "annotations": [{"type": "url_citation", "url": "https://example.com/wine", "title": "Source"}]}]},
 			],
 		}).encode()
 		with patch("cellar.wine_research.request.build_opener") as opener:
 			opener.return_value.open.return_value = provider_response
 			result = find_wine_details({"name": "Wine", "year": "2020", "vinyard": "Producer", "categories": ["cellaring"]})
-		self.assertEqual(result["drinking_window"], "2025-2035")
+
 		self.assertEqual(result["drinking_window_start"], "2025")
 		self.assertEqual(result["drinking_window_end"], "2035")
 		payload = json.loads(opener.return_value.open.call_args.args[0].data)
@@ -211,14 +211,27 @@ class WineResearchTests(TestCase):
 			"status": "completed",
 			"output": [
 				{"type": "web_search_call", "status": "completed"},
-				{"type": "message", "content": [{"type": "output_text", "text": '{"match_status":"confirmed","matched_name":"Wine","matched_vintage":"2020","drinking_window":"2027-2032","cellaring_notes":""}', "annotations": [{"type": "url_citation", "url": "https://example.com/wine", "title": "Source"}]}]},
+				{"type": "message", "content": [{"type": "output_text", "text": '{"match_status":"confirmed","matched_name":"Wine","matched_vintage":"2020","drinking_window_start":2028,"drinking_window_end":2028,"cellaring_notes":""}', "annotations": [{"type": "url_citation", "url": "https://example.com/wine", "title": "Source"}]}]},
 			],
 		}).encode()
 		with patch("cellar.wine_research.request.build_opener") as opener:
 			opener.return_value.open.return_value = provider_response
-			legacy = find_wine_details({"name": "Wine", "year": "2020", "vinyard": "Producer", "categories": ["cellaring"]})
-		self.assertEqual(legacy["drinking_window_start"], "2027")
-		self.assertEqual(legacy["drinking_window_end"], "2032")
+			single_year = find_wine_details({"name": "Wine", "year": "2020", "vinyard": "Producer", "categories": ["cellaring"]})
+		self.assertEqual(single_year["drinking_window_start"], "2028")
+		self.assertEqual(single_year["drinking_window_end"], "2028")
+
+		provider_response.__enter__.return_value.read.return_value = json.dumps({
+			"status": "completed",
+			"output": [
+				{"type": "web_search_call", "status": "completed"},
+				{"type": "message", "content": [{"type": "output_text", "text": '{"match_status":"confirmed","matched_name":"Wine","matched_vintage":"2020","drinking_window_start":2035,"drinking_window_end":2025,"cellaring_notes":""}', "annotations": [{"type": "url_citation", "url": "https://example.com/wine", "title": "Source"}]}]},
+			],
+		}).encode()
+		with patch("cellar.wine_research.request.build_opener") as opener:
+			opener.return_value.open.return_value = provider_response
+			invalid = find_wine_details({"name": "Wine", "year": "2020", "vinyard": "Producer", "categories": ["cellaring"]})
+		self.assertEqual(invalid["drinking_window_start"], "")
+		self.assertEqual(invalid["drinking_window_end"], "")
 
 	def test_selected_categories_and_matching_guards(self):
 		identity = {"name": "Wine", "year": "2020", "barcode": "0123456789012", "categories": ["sensory", "pricing"], "bottle_volume_ml": "750"}
@@ -307,7 +320,7 @@ class WineResearchTests(TestCase):
 			"bottle_volume_ml": "750",
 			"barcode": "0123456789012",
 			"vinyard": "Producer", "style": self.style.pk, "csr": "", "current_value": "0",
-			"producer_url": "", "drinking_window": "2025-2035", "drinking_window_start": "2025", "drinking_window_end": "2035",
+			"producer_url": "", "drinking_window_start": "2025", "drinking_window_end": "2035",
 			"drinking_window_source": "https://example.com/window",
 			"cellaring_notes": "Store cool", "cellaring_notes_source": "https://example.com/storage",
 			"sensory_notes": "Cherry", "sensory_notes_source": "https://example.com/sensory",
@@ -317,7 +330,7 @@ class WineResearchTests(TestCase):
 		})
 		self.assertEqual(response.status_code, 302)
 		product = Product.objects.get(name="Sourced Wine")
-		self.assertEqual(product.drinking_window, "2025-2035")
+
 		self.assertEqual(product.drinking_window_start, 2025)
 		self.assertEqual(product.drinking_window_end, 2035)
 		self.assertEqual(product.bottle_volume_ml, 750)
@@ -375,95 +388,92 @@ class ProductResearchFilterTests(TestCase):
 		self.cellar = Cellar.objects.get(owner=owner)
 		self.style = Style.objects.create(name="Research Filter Style", cellar=self.cellar)
 		self.wines = [
-			Product.objects.create(cellar=self.cellar, style=self.style, name="Classic", drinking_window="2025-2035", sensory_notes="Cherry and spice"),
-			Product.objects.create(cellar=self.cellar, style=self.style, name="En dash", drinking_window="2027\u20132030", serving_notes="Serve with duck"),
-			Product.objects.create(cellar=self.cellar, style=self.style, name="Single year", drinking_window="2028", ratings_notes="Critic score 92"),
-			Product.objects.create(cellar=self.cellar, style=self.style, name="Free text", drinking_window="Drink now until 2030", pricing_notes="Retailer offer"),
-			Product.objects.create(cellar=self.cellar, style=self.style, name="Reversed", drinking_window="2030-2025", cellaring_notes="Store cool"),
+			Product.objects.create(cellar=self.cellar, style=self.style, name="Classic", drinking_window_start=2025, drinking_window_end=2035, sensory_notes="Cherry and spice"),
+			Product.objects.create(cellar=self.cellar, style=self.style, name="En dash", drinking_window_start=2027, drinking_window_end=2030, serving_notes="Serve with duck"),
+			Product.objects.create(cellar=self.cellar, style=self.style, name="Single year", drinking_window_start=2028, drinking_window_end=2028, ratings_notes="Critic score 92"),
+			Product.objects.create(cellar=self.cellar, style=self.style, name="Unknown", cellaring_notes="Store cool"),
 			Product.objects.create(cellar=self.cellar, style=self.style, name="Private source", drinking_window_source="Secret Source"),
 		]
 
 	def test_searches_researched_fields_without_source_fields(self):
-		for query, expected in (("cherry", "Classic"), ("duck", "En dash"), ("92", "Single year"), ("retailer", "Free text"), ("cool", "Reversed")):
+		for query, expected in (("cherry", "Classic"), ("duck", "En dash"), ("92", "Single year"), ("cool", "Unknown")):
 			with self.subTest(query=query):
 				filtered = ProductResearchFilter({'research': query}, queryset=Product.objects.filter(cellar=self.cellar))
 				self.assertEqual(list(filtered.qs.values_list('name', flat=True)), [expected])
 		filtered = ProductResearchFilter({'research': 'Secret Source'}, queryset=Product.objects.filter(cellar=self.cellar))
 		self.assertFalse(filtered.qs.exists())
 
-	def test_matches_explicit_drinking_years_and_ranges(self):
-		filtered = ProductResearchFilter({'drinking_year': '2028'}, queryset=Product.objects.filter(cellar=self.cellar))
+	def test_matches_start_end_drinking_window_overlap(self):
+		filtered = ProductResearchFilter({'drinking_window_start': '2028', 'drinking_window_end': '2030'}, queryset=Product.objects.filter(cellar=self.cellar))
 		self.assertTrue(filtered.form.is_valid())
 		self.assertCountEqual(filtered.qs.values_list('name', flat=True), ['Classic', 'En dash', 'Single year'])
-		text = ProductResearchFilter({'drinking_window': 'drink now'}, queryset=Product.objects.filter(cellar=self.cellar))
-		self.assertEqual(list(text.qs.values_list('name', flat=True)), ['Free text'])
-		invalid = ProductResearchFilter({'drinking_year': '2028.5'}, queryset=Product.objects.filter(cellar=self.cellar))
+		start_only = ProductResearchFilter({'drinking_window_start': '2031'}, queryset=Product.objects.filter(cellar=self.cellar))
+		self.assertEqual(list(start_only.qs.values_list('name', flat=True)), ['Classic'])
+		end_only = ProductResearchFilter({'drinking_window_end': '2026'}, queryset=Product.objects.filter(cellar=self.cellar))
+		self.assertCountEqual(end_only.qs.values_list('name', flat=True), ['Classic'])
+		invalid = ProductResearchFilter({'drinking_window_start': '2035', 'drinking_window_end': '2025'}, queryset=Product.objects.filter(cellar=self.cellar))
 		self.assertFalse(invalid.form.is_valid())
-		for invalid_year in ('999', '10000', 'not-a-year'):
-			with self.subTest(invalid_year=invalid_year):
-				invalid = ProductResearchFilter({'drinking_year': invalid_year}, queryset=Product.objects.filter(cellar=self.cellar))
-				self.assertFalse(invalid.form.is_valid())
-		for year in ('2025', '2035'):
-			with self.subTest(boundary=year):
-				boundary = ProductResearchFilter({'drinking_year': year, 'research': 'cherry'}, queryset=Product.objects.filter(cellar=self.cellar))
-				self.assertEqual(list(boundary.qs.values_list('name', flat=True)), ['Classic'])
-		outside = ProductResearchFilter({'drinking_year': '2036', 'research': 'cherry'}, queryset=Product.objects.filter(cellar=self.cellar))
-		self.assertFalse(outside.qs.exists())
-		combined = ProductResearchFilter({'ex': 'Classic', 'research': 'cherry', 'drinking_window': '2025', 'drinking_year': '2028'}, queryset=Product.objects.filter(cellar=self.cellar))
+		self.assertIn('End year cannot be earlier', str(invalid.form.errors))
+		combined = ProductResearchFilter({'ex': 'Classic', 'research': 'cherry', 'drinking_window_start': '2028', 'drinking_window_end': '2030'}, queryset=Product.objects.filter(cellar=self.cellar))
 		self.assertEqual(list(combined.qs.values_list('name', flat=True)), ['Classic'])
 
 	def test_filters_wines_in_their_drinkable_period_only(self):
 		from django.utils import timezone
 		current_year = timezone.localdate().year
-		Product.objects.create(cellar=self.cellar, style=self.style, name='Drinkable range', drinking_window=f'{current_year - 1}-{current_year + 1}')
-		Product.objects.create(cellar=self.cellar, style=self.style, name='Drinkable single year', drinking_window=str(current_year))
-		Product.objects.create(cellar=self.cellar, style=self.style, name='Expired', drinking_window=f'{current_year - 5}-{current_year - 1}')
-		Product.objects.create(cellar=self.cellar, style=self.style, name='Future', drinking_window=f'{current_year + 1}-{current_year + 5}')
-		Product.objects.create(cellar=self.cellar, style=self.style, name='Free-form drinkable', drinking_window='Drink now')
-		Product.objects.create(cellar=self.cellar, style=self.style, name='Unknown window', drinking_window='')
+		Product.objects.create(cellar=self.cellar, style=self.style, name='Drinkable range', drinking_window_start=current_year - 1, drinking_window_end=current_year + 1)
+		Product.objects.create(cellar=self.cellar, style=self.style, name='Drinkable single year', drinking_window_start=current_year, drinking_window_end=current_year)
+		Product.objects.create(cellar=self.cellar, style=self.style, name='Expired', drinking_window_start=current_year - 5, drinking_window_end=current_year - 1)
+		Product.objects.create(cellar=self.cellar, style=self.style, name='Future', drinking_window_start=current_year + 1, drinking_window_end=current_year + 5)
+		Product.objects.create(cellar=self.cellar, style=self.style, name='Started window', drinking_window_start=current_year - 2)
+		Product.objects.create(cellar=self.cellar, style=self.style, name='Ending window', drinking_window_end=current_year + 2)
+		Product.objects.create(cellar=self.cellar, style=self.style, name='Unknown window')
 
 		filtered = ProductResearchFilter({'drinkable_now': 'on'}, queryset=Product.objects.filter(cellar=self.cellar))
 		self.assertTrue(filtered.form.is_valid())
 		names = set(filtered.qs.values_list('name', flat=True))
 		self.assertIn('Drinkable range', names)
 		self.assertIn('Drinkable single year', names)
+		self.assertIn('Started window', names)
+		self.assertIn('Ending window', names)
 		self.assertIn('Unknown window', names)
 		self.assertNotIn('Expired', names)
 		self.assertNotIn('Future', names)
-		self.assertNotIn('Free-form drinkable', names)
 
-	def test_products_page_combines_research_and_drinking_year_with_cellar_scope(self):
+	def test_products_page_combines_research_and_drinking_window_scope(self):
 		self.client.force_login(self.cellar.owner)
 		self.client.get('/cellar/r')
 		other = User.objects.create_user(username='other-research-filter-owner')
 		other_cellar = Cellar.objects.create(name='Other research cellar', owner=other)
-		Product.objects.create(cellar=other_cellar, style=self.style, name='Other cellar wine', drinking_window='2025-2035', sensory_notes='Cherry')
-		response = self.client.get('/cellar/product/list/', {'research': 'cherry', 'drinking_year': '2028'})
+		Product.objects.create(cellar=other_cellar, style=self.style, name='Other cellar wine', drinking_window_start=2025, drinking_window_end=2035, sensory_notes='Cherry')
+		response = self.client.get('/cellar/product/list/', {'research': 'cherry', 'drinking_window_start': '2028', 'drinking_window_end': '2030'})
 		self.assertEqual(response.status_code, 200)
 		self.assertContains(response, 'id="advanced-product-search" class="advanced-product-search" open')
-		self.assertContains(response, 'name="drinking_year"')
+		self.assertContains(response, 'name="drinking_window_start"')
+		self.assertContains(response, 'name="drinking_window_end"')
+		self.assertNotContains(response, 'drinking window contains')
 		self.assertContains(response, 'name="drinkable_now"')
 		self.assertContains(response, 'form="product-search-form"')
 		self.assertEqual(response.context['filtered_product_count'], 1)
 		self.assertEqual([row.record.name for row in response.context['table'].rows], ['Classic'])
-		self.assertTrue(response.context['table'].columns['drinking_window'].visible)
-		self.assertContains(response, '2025-2035')
+		self.assertTrue(response.context['table'].columns['drinking_window_start'].visible)
+		self.assertTrue(response.context['table'].columns['drinking_window_end'].visible)
 		self.assertNotContains(response, 'Other cellar wine')
 		unfiltered = self.client.get('/cellar/product/list/')
-		self.assertFalse(unfiltered.context['table'].columns['drinking_window'].visible)
+		self.assertFalse(unfiltered.context['table'].columns['drinking_window_start'].visible)
+		self.assertFalse(unfiltered.context['table'].columns['drinking_window_end'].visible)
 		drinkable = self.client.get('/cellar/product/list/', {'drinkable_now': 'on'})
 		self.assertContains(drinkable, 'name="drinkable_now"')
 		self.assertContains(drinkable, 'id="advanced-product-search" class="advanced-product-search" open')
 		self.assertIn('Classic', [row.record.name for row in drinkable.context['table'].rows])
-		invalid = self.client.get('/cellar/product/list/', {'drinking_year': '2028.5'})
+		invalid = self.client.get('/cellar/product/list/', {'drinking_window_start': '2035', 'drinking_window_end': '2025'})
 		self.assertEqual(invalid.context['filtered_product_count'], 0)
 		self.assertEqual(len(invalid.context['table'].rows), 0)
-		self.assertContains(invalid, 'Enter a whole number')
+		self.assertContains(invalid, 'End year cannot be earlier')
 		self.assertContains(invalid, 'Displaying 0 of')
 		self.assertNotContains(invalid, 'Add a product to start tracking inventory.')
 		self.wines[0].active = False
 		self.wines[0].save(update_fields=['active'])
-		archived = self.client.get('/cellar/product/list/archived', {'research': 'cherry', 'drinking_year': '2028'})
+		archived = self.client.get('/cellar/product/list/archived', {'research': 'cherry', 'drinking_window_start': '2028', 'drinking_window_end': '2030'})
 		self.assertEqual([row.record.name for row in archived.context['table'].rows], ['Classic'])
 		self.assertContains(archived, 'href="/cellar/product/list/archived"')
 

@@ -81,7 +81,7 @@
       <input id="product-search" class="form-control" type="search" name="ex"
         value="{{ request.GET.ex }}" placeholder="Name, year, or style">
       <button class="btn btn-outline-primary" type="submit">Search</button>
-      {% if request.GET.ex or request.GET.research or request.GET.drinking_window or request.GET.drinking_year or request.GET.drinkable_now %}
+      {% if request.GET.ex or request.GET.research or request.GET.drinking_window_start or request.GET.drinking_window_end or request.GET.drinkable_now %}
       <a class="btn btn-outline-secondary" href="{{ request.path }}">Clear</a>
       {% endif %}
     </form>
@@ -108,7 +108,7 @@
     </li>
   </ul>
 
-  <details id="advanced-product-search" class="advanced-product-search" {% if request.GET.research or request.GET.drinking_window or request.GET.drinking_year or request.GET.drinkable_now %}open{% endif %}>
+  <details id="advanced-product-search" class="advanced-product-search" {% if request.GET.research or request.GET.drinking_window_start or request.GET.drinking_window_end or request.GET.drinkable_now %}open{% endif %}>
     <summary><i class="bi bi-chevron-right" aria-hidden="true"></i>Advanced search</summary>
     <div class="row g-2 align-items-end mt-1">
       <div class="col-12 col-md-3">
@@ -116,15 +116,15 @@
         {{ filter.form.research }}
         {% if filter.form.research.errors %}<div class="text-danger small" role="alert">{{ filter.form.research.errors }}</div>{% endif %}
       </div>
-      <div class="col-12 col-md-3">
-        <label class="form-label mb-1" for="{{ filter.form.drinking_window.id_for_label }}">Drinking window contains</label>
-        {{ filter.form.drinking_window }}
-        {% if filter.form.drinking_window.errors %}<div class="text-danger small" role="alert">{{ filter.form.drinking_window.errors }}</div>{% endif %}
+      <div class="col-12 col-md-2">
+        <label class="form-label mb-1" for="{{ filter.form.drinking_window_start.id_for_label }}">Drinking window start</label>
+        {{ filter.form.drinking_window_start }}
+        {% if filter.form.drinking_window_start.errors %}<div class="text-danger small" role="alert">{{ filter.form.drinking_window_start.errors }}</div>{% endif %}
       </div>
       <div class="col-12 col-md-2">
-        <label class="form-label mb-1" for="{{ filter.form.drinking_year.id_for_label }}">Drinking year</label>
-        {{ filter.form.drinking_year }}
-        {% if filter.form.drinking_year.errors %}<div class="text-danger small" role="alert">{{ filter.form.drinking_year.errors }}</div>{% endif %}
+        <label class="form-label mb-1" for="{{ filter.form.drinking_window_end.id_for_label }}">Drinking window end</label>
+        {{ filter.form.drinking_window_end }}
+        {% if filter.form.drinking_window_end.errors %}<div class="text-danger small" role="alert">{{ filter.form.drinking_window_end.errors }}</div>{% endif %}
       </div>
       <div class="col-12 col-md-2">
         <div class="form-check mt-md-2">
@@ -137,7 +137,7 @@
         <a class="btn btn-outline-secondary" href="{{ request.path }}">Clear</a>
       </div>
     </div>
-    <div class="small text-body-secondary mt-1">Drinking year matches four-digit years and ranges such as 2025-2035. Drinkable now uses the current year and includes wines with no drinking window; free-form windows are not inferred.</div>
+    <div class="small text-body-secondary mt-1">Drinking window start and end are inclusive overlap filters. Enter one or both four-digit years. Drinkable now includes wines with no drinking window.</div>
   </details>
 
   <div class="table-frame">
@@ -147,8 +147,8 @@
       <div class="empty-state">
         <i class="bi bi-bottle" aria-hidden="true"></i>
         <h2>No products found</h2>
-        <p>{% if request.GET.ex or request.GET.research or request.GET.drinking_window or request.GET.drinking_year or request.GET.drinkable_now %}Try different search criteria.{% else %}Add a product to start tracking inventory.{% endif %}</p>
-        {% if not request.GET.ex and not request.GET.research and not request.GET.drinking_window and not request.GET.drinking_year and not request.GET.drinkable_now and not archived == True and can_manage_cellar %}<a class="btn btn-primary btn-sm" href="{% url 'cellar:product-add' %}">Add product</a>{% endif %}
+        <p>{% if request.GET.ex or request.GET.research or request.GET.drinking_window_start or request.GET.drinking_window_end or request.GET.drinkable_now %}Try different search criteria.{% else %}Add a product to start tracking inventory.{% endif %}</p>
+        {% if not request.GET.ex and not request.GET.research and not request.GET.drinking_window_start and not request.GET.drinking_window_end and not request.GET.drinkable_now and not archived == True and can_manage_cellar %}<a class="btn btn-primary btn-sm" href="{% url 'cellar:product-add' %}">Add product</a>{% endif %}
       </div>
     {% endif %}
   </div>

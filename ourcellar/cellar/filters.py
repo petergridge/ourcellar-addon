@@ -66,18 +66,28 @@ class IntegerFilter(django_filters.NumberFilter):
     field_class = forms.IntegerField
 
 
+class ProductResearchForm(forms.Form):
+    def clean(self):
+        cleaned_data = super().clean()
+        start = cleaned_data.get('drinking_window_start')
+        end = cleaned_data.get('drinking_window_end')
+        if start is not None and end is not None and end < start:
+            self.add_error('drinking_window_end', 'End year cannot be earlier than start year.')
+        return cleaned_data
+
+
 class ProductResearchFilter(ProductFilterEx):
     research = django_filters.CharFilter(
         label='Research text', method='filter_research', max_length=200,
         widget=forms.TextInput(attrs={'class': 'form-control', 'form': 'product-search-form', 'placeholder': 'Tasting, serving, ratings, or notes'}),
     )
-    drinking_window = django_filters.CharFilter(
-        label='Drinking window contains', lookup_expr='icontains', max_length=200,
-        widget=forms.TextInput(attrs={'class': 'form-control', 'form': 'product-search-form', 'placeholder': 'e.g. 2025-2035 or drink now'}),
+    drinking_window_start = IntegerFilter(
+        label='Drinking window start', method='filter_drinking_window_start', min_value=1000, max_value=9999,
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'form': 'product-search-form', 'placeholder': 'e.g. 2025', 'inputmode': 'numeric'}),
     )
-    drinking_year = IntegerFilter(
-        label='Drinking year', method='filter_drinking_year', min_value=1000, max_value=9999,
-        widget=forms.NumberInput(attrs={'class': 'form-control', 'form': 'product-search-form', 'placeholder': 'e.g. 2028', 'inputmode': 'numeric'}),
+    drinking_window_end = IntegerFilter(
+        label='Drinking window end', method='filter_drinking_window_end', min_value=1000, max_value=9999,
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'form': 'product-search-form', 'placeholder': 'e.g. 2035', 'inputmode': 'numeric'}),
     )
     drinkable_now = django_filters.BooleanFilter(
         label='Drinkable now', method='filter_drinkable_now',
@@ -86,20 +96,16 @@ class ProductResearchFilter(ProductFilterEx):
 
     def filter_research(self, queryset, name, value):
         matches = Q()
-        for field in ('drinking_window', 'cellaring_notes', 'sensory_notes', 'serving_notes', 'ratings_notes', 'pricing_notes'):
+        for field in ('cellaring_notes', 'sensory_notes', 'serving_notes', 'ratings_notes', 'pricing_notes'):
             matches |= Q(**{f'{field}__icontains': value})
         return queryset.filter(matches)
 
-    def filter_drinking_year(self, queryset, name, value):
-        matching_ids = list(queryset.filter(drinking_window_start__lte=value, drinking_window_end__gte=value).values_list('pk', flat=True))
-        for product_id, window in queryset.filter(drinking_window_start__isnull=True, drinking_window_end__isnull=True).exclude(drinking_window='').values_list('pk', 'drinking_window'):
-            match = re.fullmatch(r'\s*(\d{4})(?:\s*(?:-|\u2013|\u2014|to)\s*(\d{4}))?\s*', window, flags=re.IGNORECASE)
-            if not match:
-                continue
-            start = int(match.group(1))
-            end = int(match.group(2) or match.group(1))
-            if start <= end and start <= value <= end:
-                matching_ids.append(product_id)
+    def filter_drinking_window_start(self, queryset, name, value):
+        matching_ids = list(queryset.filter(drinking_window_end__gte=value).values_list('pk', flat=True))
+        return queryset.filter(pk__in=matching_ids)
+
+    def filter_drinking_window_end(self, queryset, name, value):
+        matching_ids = list(queryset.filter(drinking_window_start__lte=value).values_list('pk', flat=True))
         return queryset.filter(pk__in=matching_ids)
 
     def filter_drinkable_now(self, queryset, name, value):
@@ -107,21 +113,14 @@ class ProductResearchFilter(ProductFilterEx):
             return queryset
         current_year = timezone.localdate().year
         matching_ids = list(queryset.filter(drinking_window_start__lte=current_year, drinking_window_end__gte=current_year).values_list('pk', flat=True))
-        for product_id, window in queryset.filter(drinking_window_start__isnull=True, drinking_window_end__isnull=True).values_list('pk', 'drinking_window'):
-            if not window:
-                matching_ids.append(product_id)
-                continue
-            match = re.fullmatch(r'\s*(\d{4})(?:\s*(?:-|\u2013|\u2014|to)\s*(\d{4}))?\s*', window, flags=re.IGNORECASE)
-            if not match:
-                continue
-            start = int(match.group(1))
-            end = int(match.group(2) or match.group(1))
-            if start <= end and start <= current_year <= end:
-                matching_ids.append(product_id)
-        return queryset.filter(pk__in=matching_ids)
+        matching_ids.extend(queryset.filter(drinking_window_start__lte=current_year, drinking_window_end__isnull=True).values_list('pk', flat=True))
+        matching_ids.extend(queryset.filter(drinking_window_start__isnull=True, drinking_window_end__gte=current_year).values_list('pk', flat=True))
+        matching_ids.extend(queryset.filter(drinking_window_start__isnull=True, drinking_window_end__isnull=True).values_list('pk', flat=True))
+        return queryset.filter(pk__in=set(matching_ids))
 
     class Meta(ProductFilterEx.Meta):
-        fields = ['ex', 'research', 'drinking_window', 'drinking_year', 'drinkable_now']
+        form = ProductResearchForm
+        fields = ['ex', 'research', 'drinking_window_start', 'drinking_window_end', 'drinkable_now']
 
 # class PurchaseFilter(django_filters.FilterSet):
 #     class Meta:

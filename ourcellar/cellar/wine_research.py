@@ -1,12 +1,11 @@
 import json
-import re
 from urllib import error, parse, request
 
 from django.conf import settings
 
 
 RESEARCH_FIELDS = {
-    'cellaring': ('drinking_window', 'drinking_window_start', 'drinking_window_end', 'cellaring_notes'),
+    'cellaring': ('drinking_window_start', 'drinking_window_end', 'cellaring_notes'),
     'sensory': ('sensory_notes',),
     'serving': ('serving_notes',),
     'ratings': ('ratings_notes',),
@@ -42,8 +41,8 @@ def find_wine_details(identity):
         **{field: {'type': 'string'} for field in fields if field not in ('drinking_window_start', 'drinking_window_end')},
     }
     if 'cellaring' in categories:
-        properties['drinking_window_start'] = {'type': 'string', 'description': 'Four-digit drinking window start year, or empty string when unknown.'}
-        properties['drinking_window_end'] = {'type': 'string', 'description': 'Four-digit drinking window end year, or empty string when unknown.'}
+        properties['drinking_window_start'] = {'type': ['integer', 'null'], 'minimum': 1000, 'maximum': 9999, 'description': 'Earliest supported four-digit drinking year, or null when unknown.'}
+        properties['drinking_window_end'] = {'type': ['integer', 'null'], 'minimum': 1000, 'maximum': 9999, 'description': 'Latest supported four-digit drinking year, or null when unknown.'}
     if 'pricing' in categories:
         properties['matched_bottle_volume_ml'] = {'type': 'string'}
     api_key = getattr(settings, 'VISION_API_KEY', '').strip()
@@ -89,8 +88,10 @@ def find_wine_details(identity):
             'For prices, matched_bottle_volume_ml must be the evidenced bottle size in millilitres; '
             'leave pricing_notes and matched_bottle_volume_ml empty if the size is unknown. '
             'Do not rely on Vivino or other user-rating aggregators as the sole source. '
-            'For cellaring research, return drinking_window_start and drinking_window_end as four-digit strings. '
-            'For a single year, set both values to that year. For an unknown or free-form window, leave both values empty.'
+            'For cellaring research, return drinking_window_start and drinking_window_end as explicit numeric years supported by sourced evidence. '
+            'Use inclusive boundaries: start is the earliest year in the drinking period and end is the latest year. '
+            'For a single-year period, set both values to that same year. For an open-ended or free-form statement, leave both values null; do not infer the current year or substitute it for a missing boundary. '
+            'Never set a start greater than end. If the source gives no dependable four-digit boundaries, leave both values null.'
         ),
         'input': (
             f"Producer/vineyard: {identity.get('vinyard', '')}\n"
@@ -169,15 +170,9 @@ def find_wine_details(identity):
             'matched_vintage': matched_vintage,
             'citations': unique_citations[:10],
         }
-        if 'drinking_window' in fields:
+        if 'drinking_window_start' in fields and 'drinking_window_end' in fields:
             start_text = str(parsed_json.get('drinking_window_start') or '').strip()
             end_text = str(parsed_json.get('drinking_window_end') or '').strip()
-            if not start_text or not end_text:
-                text_window = str(parsed_json.get('drinking_window') or '').strip()
-                text_match = re.fullmatch(r'\s*(\d{4})(?:\s*(?:-|\u2013|\u2014|to)\s*(\d{4}))?\s*', text_window, flags=re.IGNORECASE)
-                if text_match:
-                    start_text = text_match.group(1)
-                    end_text = text_match.group(2) or text_match.group(1)
             try:
                 start = int(start_text) if start_text else None
                 end = int(end_text) if end_text else None
@@ -188,13 +183,11 @@ def find_wine_details(identity):
             if valid_match and valid_year_pair:
                 result['drinking_window_start'] = str(start)
                 result['drinking_window_end'] = str(end)
-                result['drinking_window'] = str(start) if end == start else f'{start}-{end}'
             else:
-                result['drinking_window'] = ''
                 result['drinking_window_start'] = ''
                 result['drinking_window_end'] = ''
         for field in fields:
-            if field in ('drinking_window', 'drinking_window_start', 'drinking_window_end'):
+            if field in ('drinking_window_start', 'drinking_window_end'):
                 continue
             returned_volume = str(parsed_json.get('matched_bottle_volume_ml') or '').strip()
             valid_field = valid_match and (field != 'pricing_notes' or (valid_bottle_volume(returned_volume) and int(returned_volume) == int(volume)))

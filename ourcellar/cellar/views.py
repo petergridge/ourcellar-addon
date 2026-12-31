@@ -939,8 +939,9 @@ class ProductFilterExListView(LoginRequiredMixin,UserPassesTestMixin,ListView):
         filter = filters.ProductResearchFilter(self.request.GET, queryset=self.object_list)
         filtered_products = filter.qs if filter.form.is_valid() else self.object_list.none()
         table = tables.ProductTableShifter(data=filtered_products)
-        if not any(self.request.GET.get(name, '').strip() for name in ('research', 'drinking_window', 'drinking_year', 'drinkable_now')):
-            table.columns.hide('drinking_window')
+        if not any(self.request.GET.get(name, '').strip() for name in ('research', 'drinking_window_start', 'drinking_window_end', 'drinkable_now')):
+            table.columns.hide('drinking_window_start')
+            table.columns.hide('drinking_window_end')
 
         django_tables2.RequestConfig(self.request, paginate=False).configure(table)
         
@@ -2631,7 +2632,6 @@ def AJAXCellInfo(request, pk):
             'state': state,
             'region': region,
             'current_value': str(product.current_value) if product.current_value is not None else '',
-            'drinking_window': product.drinking_window,
             'cellaring_notes': product.cellaring_notes,
             'sensory_notes': product.sensory_notes,
             'serving_notes': product.serving_notes,
