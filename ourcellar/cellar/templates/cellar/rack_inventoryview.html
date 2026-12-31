@@ -536,13 +536,43 @@
         ].filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== "");
         const list = document.createElement("dl");
         list.className = "row mb-0";
+
+        const appendLinkedText = (container, text) => {
+            const urlPattern = /(https?:\/\/[^\s<]+)/gi;
+            let lastIndex = 0;
+            for (const match of String(text).matchAll(urlPattern)) {
+                if (match.index > lastIndex) container.append(document.createTextNode(String(text).slice(lastIndex, match.index)));
+                const rawUrl = match[0].replace(/[),.;!?]+$/, "");
+                const trailing = match[0].slice(rawUrl.length);
+                try {
+                    const parsed = new URL(rawUrl, window.location.origin);
+                    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+                        const link = document.createElement("a");
+                        link.href = parsed.href;
+                        link.target = "_blank";
+                        link.rel = "noopener noreferrer";
+                        link.textContent = rawUrl;
+                        container.append(link);
+                    } else {
+                        container.append(document.createTextNode(rawUrl));
+                    }
+                } catch (_) {
+                    container.append(document.createTextNode(rawUrl));
+                }
+                if (trailing) container.append(document.createTextNode(trailing));
+                lastIndex = match.index + match[0].length;
+            }
+            if (lastIndex < String(text).length) container.append(document.createTextNode(String(text).slice(lastIndex)));
+        };
+
         for (const [label, value] of values) {
             const term = document.createElement("dt");
             term.className = "col-sm-4";
             term.textContent = label;
             const description = document.createElement("dd");
             description.className = "col-sm-8 text-break";
-            description.textContent = value;
+            description.style.whiteSpace = "pre-wrap";
+            appendLinkedText(description, value);
             list.append(term, description);
         }
         if (product.url) {

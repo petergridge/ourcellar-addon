@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.56
+
+- Present HTTP and HTTPS URLs in researched notes as safe clickable links.
+
 ## 1.1.55
 
 - Convert sourced relative ageing ranges into numeric start and end years from the matched vintage.

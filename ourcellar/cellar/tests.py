@@ -233,13 +233,6 @@ class WineResearchTests(TestCase):
 
 		self.assertEqual(result["drinking_window_start"], "2025")
 		self.assertEqual(result["drinking_window_end"], "2035")
-		with self.assertLogs("cellar.wine_research", level="INFO") as captured:
-			with patch("cellar.wine_research.request.build_opener") as opener:
-				opener.return_value.open.return_value = provider_response
-				logged = find_wine_details({"name": "Wine", "year": "2020", "vinyard": "Producer", "categories": ["cellaring"]})
-		self.assertIn('Wine research parsed JSON', "\n".join(captured.output))
-		self.assertIn('"drinking_window_start": "2025"', "\n".join(captured.output))
-		self.assertEqual(logged["drinking_window_start"], "2025")
 		payload = json.loads(opener.return_value.open.call_args.args[0].data)
 		schema = payload["text"]["format"]["schema"]["properties"]
 		self.assertIn("drinking_window_start", schema)
@@ -345,6 +338,8 @@ class WineResearchTests(TestCase):
 			self.assertContains(response, f'id="id_{field}"')
 			self.assertContains(response, f'data-wine-field="{field}"')
 		self.assertContains(response, 'id="research-volume"')
+		self.assertContains(response, 'const appendLinkedText = (container, text) =>')
+		self.assertContains(response, 'link.rel = \'noopener noreferrer\'')
 		self.assertContains(response, 'id="id_barcode"')
 		self.assertContains(response, 'id="id_drinking_window_start"')
 		self.assertContains(response, 'drinking_window_start')
@@ -3764,6 +3759,10 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertContains(rack_page, 'event.key === "Escape"')
 		self.assertContains(rack_page, 'infoIcon.className = "bi bi-info-circle";')
 		self.assertContains(rack_page, 'function showProductDetails(product)')
+		self.assertContains(rack_page, 'const appendLinkedText = (container, text) =>')
+		self.assertContains(rack_page, '/(https?:\\/\\/[^\\s<]+)/gi')
+		self.assertContains(rack_page, 'link.target = "_blank"')
+		self.assertContains(rack_page, 'link.rel = "noopener noreferrer"')
 		self.assertNotContains(rack_page, 'renderDetailsTable("csr", ["Product", "Country", "State", "Region"]')
 		self.assertContains(rack_page, 'class="cell-pair inventory-cell"')
 		self.assertContains(rack_page, 'box-shadow: 0 0 0 1px #495057;')

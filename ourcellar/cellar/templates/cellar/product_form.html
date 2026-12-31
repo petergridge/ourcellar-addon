@@ -264,6 +264,34 @@
       drinking_window_start: 'Drinking window', cellaring_notes: 'Cellaring', sensory_notes: 'Sensory',
       serving_notes: 'Serving', ratings_notes: 'Ratings', pricing_notes: 'Pricing',
     };
+
+    const appendLinkedText = (container, text) => {
+      const urlPattern = /(https?:\/\/[^\s<]+)/gi;
+      let lastIndex = 0;
+      for (const match of String(text).matchAll(urlPattern)) {
+        if (match.index > lastIndex) container.append(document.createTextNode(String(text).slice(lastIndex, match.index)));
+        const rawUrl = match[0].replace(/[),.;!?]+$/, '');
+        const trailing = match[0].slice(rawUrl.length);
+        try {
+          const parsed = new URL(rawUrl, window.location.origin);
+          if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+            const link = document.createElement('a');
+            link.href = parsed.href;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = rawUrl;
+            container.append(link);
+          } else {
+            container.append(document.createTextNode(rawUrl));
+          }
+        } catch (_) {
+          container.append(document.createTextNode(rawUrl));
+        }
+        if (trailing) container.append(document.createTextNode(trailing));
+        lastIndex = match.index + match[0].length;
+      }
+      if (lastIndex < String(text).length) container.append(document.createTextNode(String(text).slice(lastIndex)));
+    };
     let wineSource = '';
     let wineDetails = null;
     let researchedIdentity = '';
@@ -334,7 +362,7 @@
             const end = result.drinking_window_end;
             wineResult.append(document.createTextNode(`Drinking window: ${start}${end !== start ? `-${end}` : ''}\n\n`));
           } else if (field !== 'drinking_window_start' && result[field]) {
-            wineResult.append(document.createTextNode(`${label}: ${result[field]}\n\n`));
+            appendLinkedText(wineResult, `${label}: ${result[field]}\n\n`);
           }
         }
         if (!Object.keys(fieldLabels).some(field => result[field])) {

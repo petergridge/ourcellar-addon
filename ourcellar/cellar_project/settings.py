@@ -62,20 +62,11 @@ LOGGING = {
             'class': 'logging.StreamHandler',
             'level': 'WARNING',
         },
-        'research_console': {
-            'class': 'logging.StreamHandler',
-            'level': 'INFO',
-        },
     },
     'loggers': {
         'cellar_project.csrf': {
             'handlers': ['csrf_console'],
             'level': 'WARNING',
-            'propagate': False,
-        },
-        'cellar.wine_research': {
-            'handlers': ['research_console'],
-            'level': 'INFO',
             'propagate': False,
         },
     },
