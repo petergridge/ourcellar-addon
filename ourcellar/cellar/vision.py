@@ -85,7 +85,8 @@ def _prompt():
         "style, producer_url, barcode, bottle_volume_ml, raw_text, confidence. Use null for unreadable or absent values. "
         "barcode must be a string of the visible barcode digits, preserving leading zeros; never guess unreadable digits. "
         "bottle_volume_ml must be the visible bottle size converted to an integer number of millilitres, or null if not visible. "
-        "The year must be an integer or null. confidence must be an object containing the same "
+        "The year must be an integer, the string NV if the label explicitly says non-vintage, or null. "
+        "confidence must be an object containing the same "
         "field names with numeric values from 0 to 1. raw_text should contain the label text "
         "you could read. Keep style to a visible wine-style description."
     )

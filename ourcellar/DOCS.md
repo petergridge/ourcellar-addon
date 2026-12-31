@@ -62,6 +62,11 @@ Additional images may increase provider charges. Choose **Read label** and revie
 every extracted field before saving. AI is helpful, but it has not tasted the
 wine and may still mistake a decorative word for the actual product name.
 
+If no vintage is read, a new product defaults to NV. This is a placeholder,
+not confirmation that the wine is non-vintage; review it before saving. An
+existing or manually entered year is retained instead of being replaced by the
+fallback.
+
 When a bottle size is visible, label scanning can fill the product's bottle size
 in millilitres and suggest visible barcode digits. Review both before saving;
 enter barcode digits as text so leading zeros are retained. The size also prefills pricing
@@ -131,6 +136,10 @@ both positions separately.
 Open **Products** or **Inventory** to locate wine:
 
 - Search by name, year, or style.
+- In **Products**, expand **Advanced search** to search researched notes or
+  drinking-window text. A drinking year matches explicit four-digit years and
+  inclusive ranges such as `2025-2035`; free-form or abbreviated windows are
+  excluded from year matching but can still be searched as text.
 - In **Inventory**, select an occupied rack cell to inspect its bottle positions.
 - Use **Add to pick list** to reserve one specific bottle from Inventory or a
   quantity from a Product action menu.

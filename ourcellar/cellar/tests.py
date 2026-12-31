@@ -19,6 +19,7 @@ from django.test.utils import CaptureQueriesContext
 from django.contrib.auth.models import Group, User
 
 from cellar.bootstrap import create_default_cellar_and_rack, ensure_cellar_roles
+from cellar.filters import ProductResearchFilter
 from cellar.vision import MAX_IMAGE_BYTES, VisionAPIError, VisionConfigurationError, extract_product_from_image
 from cellar.wine_research import WineResearchError, find_wine_details
 from cellar.wled import PICK_LIGHT_COLORS, WLEDConfigurationError, WLEDError, build_cell_segments, build_pick_segments, sync_pick_lights
@@ -259,6 +260,7 @@ class WineResearchTests(TestCase):
 		})
 		self.assertEqual(response.status_code, 200)
 		self.assertContains(response, 'aria-controls="label-scan-content" aria-expanded="true"')
+		self.assertContains(response, 'data-year-preselected="true"')
 		self.assertNotContains(response, 'id="label-scan-content" class="product-assist-content" hidden')
 		self.assertContains(response, 'id="create-style-name" name="create_style_name" value="New style"')
 
@@ -327,6 +329,81 @@ class WineResearchTests(TestCase):
 		self.assertEqual(product.pricing_notes_source, "Existing pricing_notes_source")
 
 
+class ProductResearchFilterTests(TestCase):
+	def setUp(self):
+		owner = User.objects.create_user(username="research-filter-owner")
+		create_default_cellar_and_rack(owner)
+		self.cellar = Cellar.objects.get(owner=owner)
+		self.style = Style.objects.create(name="Research Filter Style", cellar=self.cellar)
+		self.wines = [
+			Product.objects.create(cellar=self.cellar, style=self.style, name="Classic", drinking_window="2025-2035", sensory_notes="Cherry and spice"),
+			Product.objects.create(cellar=self.cellar, style=self.style, name="En dash", drinking_window="2027\u20132030", serving_notes="Serve with duck"),
+			Product.objects.create(cellar=self.cellar, style=self.style, name="Single year", drinking_window="2028", ratings_notes="Critic score 92"),
+			Product.objects.create(cellar=self.cellar, style=self.style, name="Free text", drinking_window="Drink now until 2030", pricing_notes="Retailer offer"),
+			Product.objects.create(cellar=self.cellar, style=self.style, name="Reversed", drinking_window="2030-2025", cellaring_notes="Store cool"),
+			Product.objects.create(cellar=self.cellar, style=self.style, name="Private source", drinking_window_source="Secret Source"),
+		]
+
+	def test_searches_researched_fields_without_source_fields(self):
+		for query, expected in (("cherry", "Classic"), ("duck", "En dash"), ("92", "Single year"), ("retailer", "Free text"), ("cool", "Reversed")):
+			with self.subTest(query=query):
+				filtered = ProductResearchFilter({'research': query}, queryset=Product.objects.filter(cellar=self.cellar))
+				self.assertEqual(list(filtered.qs.values_list('name', flat=True)), [expected])
+		filtered = ProductResearchFilter({'research': 'Secret Source'}, queryset=Product.objects.filter(cellar=self.cellar))
+		self.assertFalse(filtered.qs.exists())
+
+	def test_matches_explicit_drinking_years_and_ranges(self):
+		filtered = ProductResearchFilter({'drinking_year': '2028'}, queryset=Product.objects.filter(cellar=self.cellar))
+		self.assertTrue(filtered.form.is_valid())
+		self.assertCountEqual(filtered.qs.values_list('name', flat=True), ['Classic', 'En dash', 'Single year'])
+		text = ProductResearchFilter({'drinking_window': 'drink now'}, queryset=Product.objects.filter(cellar=self.cellar))
+		self.assertEqual(list(text.qs.values_list('name', flat=True)), ['Free text'])
+		invalid = ProductResearchFilter({'drinking_year': '2028.5'}, queryset=Product.objects.filter(cellar=self.cellar))
+		self.assertFalse(invalid.form.is_valid())
+		for invalid_year in ('999', '10000', 'not-a-year'):
+			with self.subTest(invalid_year=invalid_year):
+				invalid = ProductResearchFilter({'drinking_year': invalid_year}, queryset=Product.objects.filter(cellar=self.cellar))
+				self.assertFalse(invalid.form.is_valid())
+		for year in ('2025', '2035'):
+			with self.subTest(boundary=year):
+				boundary = ProductResearchFilter({'drinking_year': year, 'research': 'cherry'}, queryset=Product.objects.filter(cellar=self.cellar))
+				self.assertEqual(list(boundary.qs.values_list('name', flat=True)), ['Classic'])
+		outside = ProductResearchFilter({'drinking_year': '2036', 'research': 'cherry'}, queryset=Product.objects.filter(cellar=self.cellar))
+		self.assertFalse(outside.qs.exists())
+		combined = ProductResearchFilter({'ex': 'Classic', 'research': 'cherry', 'drinking_window': '2025', 'drinking_year': '2028'}, queryset=Product.objects.filter(cellar=self.cellar))
+		self.assertEqual(list(combined.qs.values_list('name', flat=True)), ['Classic'])
+
+	def test_products_page_combines_research_and_drinking_year_with_cellar_scope(self):
+		self.client.force_login(self.cellar.owner)
+		self.client.get('/cellar/r')
+		other = User.objects.create_user(username='other-research-filter-owner')
+		other_cellar = Cellar.objects.create(name='Other research cellar', owner=other)
+		Product.objects.create(cellar=other_cellar, style=self.style, name='Other cellar wine', drinking_window='2025-2035', sensory_notes='Cherry')
+		response = self.client.get('/cellar/product/list/', {'research': 'cherry', 'drinking_year': '2028'})
+		self.assertEqual(response.status_code, 200)
+		self.assertContains(response, 'id="advanced-product-search" class="advanced-product-search" open')
+		self.assertContains(response, 'name="drinking_year"')
+		self.assertContains(response, 'form="product-search-form"')
+		self.assertEqual(response.context['filtered_product_count'], 1)
+		self.assertEqual([row.record.name for row in response.context['table'].rows], ['Classic'])
+		self.assertTrue(response.context['table'].columns['drinking_window'].visible)
+		self.assertContains(response, '2025-2035')
+		self.assertNotContains(response, 'Other cellar wine')
+		unfiltered = self.client.get('/cellar/product/list/')
+		self.assertFalse(unfiltered.context['table'].columns['drinking_window'].visible)
+		invalid = self.client.get('/cellar/product/list/', {'drinking_year': '2028.5'})
+		self.assertEqual(invalid.context['filtered_product_count'], 0)
+		self.assertEqual(len(invalid.context['table'].rows), 0)
+		self.assertContains(invalid, 'Enter a whole number')
+		self.assertContains(invalid, 'Displaying 0 of')
+		self.assertNotContains(invalid, 'Add a product to start tracking inventory.')
+		self.wines[0].active = False
+		self.wines[0].save(update_fields=['active'])
+		archived = self.client.get('/cellar/product/list/archived', {'research': 'cherry', 'drinking_year': '2028'})
+		self.assertEqual([row.record.name for row in archived.context['table'].rows], ['Classic'])
+		self.assertContains(archived, 'href="/cellar/product/list/archived"')
+
+
 class VisionClientTests(SimpleTestCase):
 	@override_settings(VISION_API_KEY="test-key", VISION_API_URL="https://vision.example/v1/chat/completions", VISION_MODEL="vision-model")
 	def test_sends_up_to_six_label_views_in_one_request(self):
@@ -369,6 +446,7 @@ class VisionClientTests(SimpleTestCase):
 		self.assertEqual(payload["model"], "test-model")
 		self.assertIn("bottle_volume_ml", payload["messages"][0]["content"][0]["text"])
 		self.assertIn("barcode must be a string", payload["messages"][0]["content"][0]["text"])
+		self.assertIn("the string NV if the label explicitly says non-vintage", payload["messages"][0]["content"][0]["text"])
 		self.assertEqual(payload["response_format"], {"type": "json_object"})
 		self.assertEqual(
 			payload["messages"][0]["content"][1]["image_url"]["url"],
@@ -2456,6 +2534,11 @@ class DefaultCellarBootstrapTests(TestCase):
 			self.assertContains(response, f'name="{side}_label_image"')
 			self.assertContains(response, f'id="{side}-label-preview"')
 		self.assertContains(response, 'id="save-label-images"')
+		self.assertContains(response, 'data-default-year="2020"')
+		self.assertContains(response, 'data-year-preselected="false"')
+		self.assertContains(response, "result.year_defaulted && yearField.value.trim()")
+		self.assertContains(response, "if (name === 'year' && retainYear) continue;")
+		self.assertContains(response, 'No vintage was read; NV is a default and should be confirmed.')
 		self.assertContains(response, 'id="create-style"')
 		self.assertContains(response, 'id="create-region"')
 		self.assertContains(response, 'enctype="multipart/form-data"')
@@ -2519,6 +2602,7 @@ class DefaultCellarBootstrapTests(TestCase):
 			"csr": region.pk,
 		})
 		self.assertEqual(response.json()["confidence"], {"name": 0.96})
+		self.assertFalse(response.json()["year_defaulted"])
 		self.assertEqual(response.json()["raw_text"], "EXAMPLE ESTATE RESERVE SHIRAZ 2021")
 		analyze_label.assert_called_once_with(b"jpeg-data", "image/jpeg")
 		for invalid_barcode in (None, 123456789, "12A34", "1" * 33):
@@ -2542,13 +2626,33 @@ class DefaultCellarBootstrapTests(TestCase):
 		)
 		self.assertEqual(nv_response.status_code, 200)
 		self.assertEqual(nv_response.json()["fields"]["year"], "NV")
+		self.assertFalse(nv_response.json()["year_defaulted"])
+		for explicit_nv in ("no vintage", "non-vintage", "N/V"):
+			with self.subTest(explicit_nv=explicit_nv):
+				analyze_label.return_value = {"name": "Wine", "year": explicit_nv}
+				explicit_response = self.client.post("/cellar/product/analyze-label/", {
+					"label_image": SimpleUploadedFile("label.jpg", b"jpeg-data", content_type="image/jpeg"),
+				})
+				self.assertEqual(explicit_response.json()["fields"]["year"], "NV")
+				self.assertFalse(explicit_response.json()["year_defaulted"])
 		analyze_label.return_value = {"region": "Barossa Valley", "style": "Uncatalogued Style"}
 		partial_region = self.client.post(
 			"/cellar/product/analyze-label/",
 			{"label_image": SimpleUploadedFile("partial.jpg", b"jpeg-data", content_type="image/jpeg")},
 		)
 		self.assertNotIn("csr", partial_region.json()["fields"])
+		self.assertEqual(partial_region.json()["fields"]["year"], "NV")
+		self.assertTrue(partial_region.json()["year_defaulted"])
 		self.assertEqual(partial_region.json()["suggestions"]["region"], "Barossa Valley")
+		for missing_year in (None, "", "unreadable", 1949, 2101):
+			with self.subTest(missing_year=missing_year):
+				analyze_label.return_value = {"name": "Wine", "year": missing_year, "confidence": {"year": 0.99}}
+				missing_response = self.client.post("/cellar/product/analyze-label/", {
+					"label_image": SimpleUploadedFile("label.jpg", b"jpeg-data", content_type="image/jpeg"),
+				})
+				self.assertEqual(missing_response.json()["fields"]["year"], "NV")
+				self.assertTrue(missing_response.json()["year_defaulted"])
+				self.assertNotIn("year", missing_response.json()["confidence"])
 
 	@override_settings(VISION_API_KEY="test-key", VISION_API_URL="https://vision.example", VISION_MODEL="vision-model")
 	@patch("cellar.views.extract_product_from_image")

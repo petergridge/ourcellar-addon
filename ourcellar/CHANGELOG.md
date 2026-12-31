@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.47
+
+- Add advanced Product search for researched notes and drinking windows, including conservative explicit-year and range matching.
+- Default unreadable or missing label vintages to NV on untouched new products, while retaining existing or manually entered vintages.
+
 ## 1.1.46
 
 - Capture and store optional product barcodes for use as an identification hint during wine research.

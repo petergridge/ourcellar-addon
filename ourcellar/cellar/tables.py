@@ -93,6 +93,7 @@ class ProductTableShifter(tables.Table):
     vinyard   = tables.Column()
     csr       = tables.Column(verbose_name='Region')
     style     = tables.Column()
+    drinking_window = tables.Column(verbose_name='Drinking window')
     instock   = tables.Column(verbose_name='In stock')
     unracked  = tables.Column()
     reserved  = tables.Column()
@@ -107,11 +108,11 @@ class ProductTableShifter(tables.Table):
     class Meta:
         model  = models.Product
         fields = (
-            'name', 'year', 'style', 'vinyard', 'csr', 'current_value',
+            'name', 'year', 'style', 'vinyard', 'csr', 'drinking_window', 'current_value',
             'instock', 'unracked', 'reserved', 'actions',
         )
         sequence = (
-            'name', 'year', 'style', 'vinyard', 'csr', 'current_value',
+            'name', 'year', 'style', 'vinyard', 'csr', 'drinking_window', 'current_value',
             'instock', 'unracked', 'reserved', 'actions',
         )
         attrs = {"class":"table table-hover"}

@@ -936,14 +936,18 @@ class ProductFilterExListView(LoginRequiredMixin,UserPassesTestMixin,ListView):
         return has_access2(app_name, security, self.request.user)
 
     def get_context_data(self, **kwargs):
-        filter = filters.ProductFilterEx(self.request.GET, queryset=self.object_list)
-        table = tables.ProductTableShifter(data=filter.qs)
+        filter = filters.ProductResearchFilter(self.request.GET, queryset=self.object_list)
+        filtered_products = filter.qs if filter.form.is_valid() else self.object_list.none()
+        table = tables.ProductTableShifter(data=filtered_products)
+        if not any(self.request.GET.get(name, '').strip() for name in ('research', 'drinking_window', 'drinking_year')):
+            table.columns.hide('drinking_window')
 
         django_tables2.RequestConfig(self.request, paginate=False).configure(table)
         
         context = super(ProductFilterExListView, self).get_context_data(**kwargs)
         context['filter'] = filter
         context['table'] = table
+        context['filtered_product_count'] = filtered_products.count()
         if 'archived' in self.request.path:
             context['archived'] = True
         return context
@@ -984,7 +988,7 @@ def _matched_product_fields(extracted, cellar):
     year = extracted.get('year')
     if isinstance(year, str):
         normalized_year = year.strip()
-        if normalized_year.upper().replace(' ', '') in {'NV', 'N/V', 'NO VINTAGE'}:
+        if normalized_year.upper().replace(' ', '') in {'NV', 'N/V', 'NOVINTAGE', 'NONVINTAGE', 'NON-VINTAGE'}:
             fields['year'] = 'NV'
         else:
             try:
@@ -995,6 +999,10 @@ def _matched_product_fields(extracted, cellar):
                 fields['year'] = str(numeric_year)
     elif isinstance(year, int) and 1950 <= year <= 2100:
         fields['year'] = str(year)
+
+    year_defaulted = 'year' not in fields
+    if year_defaulted:
+        fields['year'] = 'NV'
 
     barcode = extracted.get('barcode')
     if isinstance(barcode, str):
@@ -1036,12 +1044,15 @@ def _matched_product_fields(extracted, cellar):
     for key, value in raw_confidence.items():
         if key not in {'name', 'year', 'vinyard', 'country', 'state', 'region', 'style', 'producer_url', 'barcode', 'bottle_volume_ml'}:
             continue
+        if key == 'year' and year_defaulted:
+            continue
         try:
             confidence[key] = max(0, min(1, float(value)))
         except (TypeError, ValueError):
             continue
     return {
         'fields': fields,
+        'year_defaulted': year_defaulted,
         'suggestions': {
             'style': extracted.get('style'),
             'region': extracted.get('region'),

@@ -33,6 +33,30 @@
   .product-list-search input {
     min-width: 0;
   }
+  .advanced-product-search {
+    margin-bottom: 0.75rem;
+  }
+  .advanced-product-search summary {
+    display: inline-flex;
+    min-height: 36px;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--ha-accent);
+    cursor: pointer;
+    font-weight: 600;
+    list-style: none;
+  }
+  .advanced-product-search summary::-webkit-details-marker {
+    display: none;
+  }
+  .advanced-product-search[open] summary .bi-chevron-right {
+    transform: rotate(90deg);
+  }
+  @media (pointer: coarse) {
+    .advanced-product-search summary {
+      min-height: 44px;
+    }
+  }
   @media (max-width: 767.98px) {
     .product-list-search {
       flex: 0 1 auto;
@@ -52,12 +76,12 @@
 <div class="container app-content">
   <div class="page-header product-list-header">
     <h1>Products</h1>
-    <form method="get" class="d-flex gap-2 product-list-search" role="search">
+    <form id="product-search-form" method="get" class="d-flex gap-2 product-list-search" role="search">
       <label class="visually-hidden" for="product-search">Search products</label>
       <input id="product-search" class="form-control" type="search" name="ex"
         value="{{ request.GET.ex }}" placeholder="Name, year, or style">
       <button class="btn btn-outline-primary" type="submit">Search</button>
-      {% if request.GET.ex %}
+      {% if request.GET.ex or request.GET.research or request.GET.drinking_window or request.GET.drinking_year %}
       <a class="btn btn-outline-secondary" href="{{ request.path }}">Clear</a>
       {% endif %}
     </form>
@@ -84,6 +108,32 @@
     </li>
   </ul>
 
+  <details id="advanced-product-search" class="advanced-product-search" {% if request.GET.research or request.GET.drinking_window or request.GET.drinking_year %}open{% endif %}>
+    <summary><i class="bi bi-chevron-right" aria-hidden="true"></i>Advanced search</summary>
+    <div class="row g-2 align-items-end mt-1">
+      <div class="col-12 col-md-4">
+        <label class="form-label mb-1" for="{{ filter.form.research.id_for_label }}">Research text</label>
+        {{ filter.form.research }}
+        {% if filter.form.research.errors %}<div class="text-danger small" role="alert">{{ filter.form.research.errors }}</div>{% endif %}
+      </div>
+      <div class="col-12 col-md-3">
+        <label class="form-label mb-1" for="{{ filter.form.drinking_window.id_for_label }}">Drinking window contains</label>
+        {{ filter.form.drinking_window }}
+        {% if filter.form.drinking_window.errors %}<div class="text-danger small" role="alert">{{ filter.form.drinking_window.errors }}</div>{% endif %}
+      </div>
+      <div class="col-12 col-md-2">
+        <label class="form-label mb-1" for="{{ filter.form.drinking_year.id_for_label }}">Drinking year</label>
+        {{ filter.form.drinking_year }}
+        {% if filter.form.drinking_year.errors %}<div class="text-danger small" role="alert">{{ filter.form.drinking_year.errors }}</div>{% endif %}
+      </div>
+      <div class="col-12 col-md-auto d-flex gap-2">
+        <button class="btn btn-primary" type="submit" form="product-search-form"><i class="bi bi-search me-1" aria-hidden="true"></i>Search</button>
+        <a class="btn btn-outline-secondary" href="{{ request.path }}">Clear</a>
+      </div>
+    </div>
+    <div class="small text-body-secondary mt-1">Drinking year matches four-digit years and ranges such as 2025-2035.</div>
+  </details>
+
   <div class="table-frame">
     {% if table.rows %}
       {% render_table table %}
@@ -91,13 +141,13 @@
       <div class="empty-state">
         <i class="bi bi-bottle" aria-hidden="true"></i>
         <h2>No products found</h2>
-        <p>{% if request.GET.ex %}Try a different name, year, or style.{% else %}Add a product to start tracking inventory.{% endif %}</p>
-        {% if not archived == True and can_manage_cellar %}<a class="btn btn-primary btn-sm" href="{% url 'cellar:product-add' %}">Add product</a>{% endif %}
+        <p>{% if request.GET.ex or request.GET.research or request.GET.drinking_window or request.GET.drinking_year %}Try different search criteria.{% else %}Add a product to start tracking inventory.{% endif %}</p>
+        {% if not request.GET.ex and not request.GET.research and not request.GET.drinking_window and not request.GET.drinking_year and not archived == True and can_manage_cellar %}<a class="btn btn-primary btn-sm" href="{% url 'cellar:product-add' %}">Add product</a>{% endif %}
       </div>
     {% endif %}
   </div>
   <div class="text-right">
-    <div>Displaying {{ filter.qs.count }} of {{ filter.queryset.count }} items.</div>
+    <div>Displaying {{ filtered_product_count }} of {{ filter.queryset.count }} items.</div>
   </div>
 </div>
 

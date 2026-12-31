@@ -1,4 +1,5 @@
 from django.db.models import Q
+from django import forms
 import django_filters
 import cellar.models
 import itertools
@@ -58,6 +59,46 @@ class ProductFilterEx(django_filters.FilterSet):
     class Meta:
         model = cellar.models.Product
         fields = ['ex']
+
+
+class IntegerFilter(django_filters.NumberFilter):
+    field_class = forms.IntegerField
+
+
+class ProductResearchFilter(ProductFilterEx):
+    research = django_filters.CharFilter(
+        label='Research text', method='filter_research', max_length=200,
+        widget=forms.TextInput(attrs={'class': 'form-control', 'form': 'product-search-form', 'placeholder': 'Tasting, serving, ratings, or notes'}),
+    )
+    drinking_window = django_filters.CharFilter(
+        label='Drinking window contains', lookup_expr='icontains', max_length=200,
+        widget=forms.TextInput(attrs={'class': 'form-control', 'form': 'product-search-form', 'placeholder': 'e.g. 2025-2035 or drink now'}),
+    )
+    drinking_year = IntegerFilter(
+        label='Drinking year', method='filter_drinking_year', min_value=1000, max_value=9999,
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'form': 'product-search-form', 'placeholder': 'e.g. 2028', 'inputmode': 'numeric'}),
+    )
+
+    def filter_research(self, queryset, name, value):
+        matches = Q()
+        for field in ('drinking_window', 'cellaring_notes', 'sensory_notes', 'serving_notes', 'ratings_notes', 'pricing_notes'):
+            matches |= Q(**{f'{field}__icontains': value})
+        return queryset.filter(matches)
+
+    def filter_drinking_year(self, queryset, name, value):
+        matching_ids = []
+        for product_id, window in queryset.exclude(drinking_window='').values_list('pk', 'drinking_window'):
+            match = re.fullmatch(r'\s*(\d{4})(?:\s*(?:-|\u2013|\u2014|to)\s*(\d{4}))?\s*', window, flags=re.IGNORECASE)
+            if not match:
+                continue
+            start = int(match.group(1))
+            end = int(match.group(2) or match.group(1))
+            if start <= value <= end:
+                matching_ids.append(product_id)
+        return queryset.filter(pk__in=matching_ids)
+
+    class Meta(ProductFilterEx.Meta):
+        fields = ['ex', 'research', 'drinking_window', 'drinking_year']
 
 # class PurchaseFilter(django_filters.FilterSet):
 #     class Meta:

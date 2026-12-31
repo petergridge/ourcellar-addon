@@ -94,6 +94,8 @@
                 <input class="visually-hidden" id="back-label-image" name="back_label_image" data-label-view="back" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">
                 <button class="btn btn-primary btn-sm" id="analyze-label" type="button"
                   data-product-id="{{ form.instance.pk|default:'' }}"
+                  data-default-year="{{ form.fields.year.initial|default_if_none:'' }}"
+                  data-year-preselected="{% if form.initial.year or request.POST.year %}true{% else %}false{% endif %}"
                   data-saved-front="{% if label_images.front %}true{% else %}false{% endif %}"
                   data-saved-back="{% if label_images.back %}true{% else %}false{% endif %}"
                   data-has-saved-labels="{% if label_images %}true{% else %}false{% endif %}"
@@ -414,6 +416,9 @@
     const createRegionCheckbox = document.getElementById('create-region');
     const previewUrls = new WeakMap();
     const hasSavedLabels = analyzeButton.dataset.hasSavedLabels === 'true';
+    const yearField = document.getElementById('id_year');
+    let yearHasBeenChosen = analyzeButton.dataset.yearPreselected === 'true';
+    yearField.addEventListener('input', () => { yearHasBeenChosen = true; });
 
     function hasLabelImage() {
       return hasSavedLabels || labelInputs.some(input => input.files.length > 0);
@@ -490,11 +495,16 @@
           throw new Error(result.message || 'The label could not be read.');
         }
 
+        const retainYear = result.year_defaulted && yearField.value.trim() && (
+          analyzeButton.dataset.productId || yearHasBeenChosen || yearField.value.trim() !== analyzeButton.dataset.defaultYear
+        );
         for (const [name, value] of Object.entries(result.fields || {})) {
+          if (name === 'year' && retainYear) continue;
           const field = document.getElementById(`id_${name}`);
           if (field && value !== null && value !== '') {
             field.value = value;
             field.dispatchEvent(new Event('change', { bubbles: true }));
+            if (name === 'year' && !result.year_defaulted) yearHasBeenChosen = true;
           }
         }
 
@@ -527,6 +537,11 @@
         }
 
         const reviewNotes = [];
+        if (result.year_defaulted) {
+          reviewNotes.push(retainYear
+            ? 'No vintage was read; the current year was retained.'
+            : 'No vintage was read; NV is a default and should be confirmed.');
+        }
         const confidenceNotes = Object.entries(result.confidence || {})
           .filter(([, value]) => typeof value === 'number')
           .map(([field, value]) => `${field.replaceAll('_', ' ')} ${Math.round(value * 100)}%`);
