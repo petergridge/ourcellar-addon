@@ -329,7 +329,13 @@
         wineMatch.textContent = `Match: ${result.match_status}. ${result.matched_name || 'No matched wine'} ${result.matched_vintage || ''}`.trim();
         wineResult.replaceChildren();
         for (const [field, label] of Object.entries(fieldLabels)) {
-          if (result[field]) wineResult.append(document.createTextNode(`${label}: ${result[field]}\n\n`));
+          if (field === 'drinking_window_start' && result.drinking_window_start && result.drinking_window_end) {
+            const start = result.drinking_window_start;
+            const end = result.drinking_window_end;
+            wineResult.append(document.createTextNode(`Drinking window: ${start}${end !== start ? `-${end}` : ''}\n\n`));
+          } else if (field !== 'drinking_window_start' && result[field]) {
+            wineResult.append(document.createTextNode(`${label}: ${result[field]}\n\n`));
+          }
         }
         if (!Object.keys(fieldLabels).some(field => result[field])) {
           wineResult.append(document.createTextNode('No sourced details were confirmed for this wine and vintage.'));

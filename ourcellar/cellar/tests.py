@@ -149,6 +149,37 @@ class WineResearchTests(TestCase):
 		self.client.force_login(self.owner)
 		self.client.get("/cellar/r")
 
+	def test_attached_identity_research_returns_and_saves_numeric_drinking_period(self):
+		product = Product.objects.create(
+			cellar=self.cellar, name="C.W. Ferguson", year="2021", style=self.style,
+			vinyard="Houghton", csr=CountryStateRegion.objects.create(cellar=self.cellar, country="Australia", state="Western Australia", region="Frankland River"),
+		)
+		with patch("cellar.views.find_wine_details", return_value={
+			"match_status": "confirmed", "matched_name": "C.W. Ferguson", "matched_vintage": "2021",
+			"drinking_window_start": "2025", "drinking_window_end": "2032",
+			"citations": [{"title": "Wine source", "url": "https://example.com/wine"}],
+		}) as search:
+			response = self.client.post("/cellar/product/find-wine-details/", {
+				"name": "C.W. Ferguson", "vinyard": "Houghton", "year": "2021",
+				"region": "Australia, Western Australia, Frankland River", "categories": ["cellaring"],
+			})
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.json()["drinking_window_start"], "2025")
+		self.assertEqual(response.json()["drinking_window_end"], "2032")
+		search.assert_called_once()
+
+		data = {
+			"name": product.name, "year": product.year, "cellar": self.cellar.pk,
+			"bottle_volume_ml": "750", "barcode": "", "vinyard": product.vinyard,
+			"csr": product.csr.pk, "style": self.style.pk, "current_value": "0",
+			"producer_url": "", "drinking_window_start": "2025", "drinking_window_end": "2032",
+			"drinking_window_source": "OpenAI web research",
+		}
+		self.assertEqual(self.client.post(f"/cellar/product/{product.pk}/", data).status_code, 302)
+		product.refresh_from_db()
+		self.assertEqual(product.drinking_window_start, 2025)
+		self.assertEqual(product.drinking_window_end, 2032)
+
 	def test_search_does_not_change_product_until_explicit_apply(self):
 		product = Product.objects.create(
 			cellar=self.cellar, name="Research Wine", year="2020", style=self.style,
@@ -298,6 +329,7 @@ class WineResearchTests(TestCase):
 		self.assertContains(response, 'id="id_drinking_window_start"')
 		self.assertContains(response, 'drinking_window_start')
 		self.assertContains(response, 'drinking_window_end')
+		self.assertContains(response, 'Drinking window: ${start}${end !== start')
 		self.assertContains(response, 'id="id_drinking_window_end"')
 		self.assertContains(response, 'id="label-scan-content" class="product-assist-content" hidden')
 		self.assertContains(response, 'id="wine-details-content" class="product-assist-content" hidden')

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.53
+
+- Display and apply researched drinking periods as complete start-to-end year ranges.
+
 ## 1.1.52
 
 - Fix applying researched drinking-window start and end years to product records.
