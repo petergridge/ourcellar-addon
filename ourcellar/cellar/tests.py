@@ -19,7 +19,7 @@ from django.test.utils import CaptureQueriesContext
 from django.contrib.auth.models import Group, User
 
 from cellar.bootstrap import create_default_cellar_and_rack, ensure_cellar_roles
-from cellar.vision import VisionAPIError, VisionConfigurationError, extract_product_from_image
+from cellar.vision import MAX_IMAGE_BYTES, VisionAPIError, VisionConfigurationError, extract_product_from_image
 from cellar.wine_research import WineResearchError, find_wine_details
 from cellar.wled import PICK_LIGHT_COLORS, WLEDConfigurationError, WLEDError, build_cell_segments, build_pick_segments, sync_pick_lights
 from cellar_project.ingress import IngressPrefixMiddleware
@@ -305,6 +305,24 @@ class WineResearchTests(TestCase):
 
 
 class VisionClientTests(SimpleTestCase):
+	@override_settings(VISION_API_KEY="test-key", VISION_API_URL="https://vision.example/v1/chat/completions", VISION_MODEL="vision-model")
+	def test_sends_up_to_six_label_views_in_one_request(self):
+		provider_response = MagicMock()
+		provider_response.__enter__.return_value.read.return_value = json.dumps({
+			"choices": [{"message": {"content": '{"name":"Six View Wine"}'}}],
+		}).encode()
+		views = [(f"view-{index}".encode(), "image/jpeg") for index in range(4)]
+		with patch("cellar.vision.request.urlopen", return_value=provider_response) as open_url:
+			result = extract_product_from_image(b"front", "image/jpeg", b"back", "image/png", additional_images=views)
+		payload = json.loads(open_url.call_args.args[0].data)
+		images = [block for block in payload["messages"][0]["content"] if block["type"] == "image_url"]
+		self.assertEqual(result["name"], "Six View Wine")
+		self.assertEqual(len(images), 6)
+		self.assertEqual(images[-1]["image_url"]["url"], "data:image/jpeg;base64,dmlldy0z")
+		open_url.assert_called_once()
+		with self.assertRaises(VisionAPIError):
+			extract_product_from_image(b"front", "image/jpeg", b"back", "image/png", additional_images=views + [(b"extra", "image/jpeg")])
+
 	@override_settings(
 		VISION_API_KEY="test-key",
 		VISION_API_URL="https://vision.example/v1/chat/completions",
@@ -599,6 +617,33 @@ class VarietyRemovalMigrationTests(TransactionTestCase):
 			self.assertNotIn("cellar_product_variety", connection.introspection.table_names())
 		finally:
 			MigrationExecutor(connection).migrate(target)
+
+
+class LabelViewMigrationTests(TransactionTestCase):
+	def test_upgrade_preserves_existing_label_images(self):
+		previous = [("cellar", "0019_product_bottle_volume_ml")]
+		target = [("cellar", "0020_alter_productlabelimage_side")]
+		executor = MigrationExecutor(connection)
+		executor.migrate(previous)
+		try:
+			old_apps = executor.loader.project_state(previous).apps
+			cellar = old_apps.get_model("cellar", "Cellar").objects.create(name="Existing label cellar")
+			style = old_apps.get_model("cellar", "Style").objects.create(name="Existing label style", cellar=cellar)
+			product = old_apps.get_model("cellar", "Product").objects.create(cellar=cellar, style=style, name="Existing label wine")
+			old_images = old_apps.get_model("cellar", "ProductLabelImage").objects
+			front = old_images.create(product=product, side="front", image="labels/front.jpg")
+			back = old_images.create(product=product, side="back", image="labels/back.jpg")
+			executor = MigrationExecutor(connection)
+			executor.migrate(target)
+			new_images = executor.loader.project_state(target).apps.get_model("cellar", "ProductLabelImage").objects
+			self.assertEqual(new_images.get(pk=front.pk).image.name, "labels/front.jpg")
+			self.assertEqual(new_images.get(pk=back.pk).image.name, "labels/back.jpg")
+			for side in ("front_left", "front_right", "back_left", "back_right"):
+				new_images.create(product_id=product.pk, side=side, image=f"labels/{side}.jpg")
+			self.assertEqual(new_images.filter(product_id=product.pk).count(), 6)
+		finally:
+			executor = MigrationExecutor(connection)
+			executor.migrate(executor.loader.graph.leaf_nodes())
 
 
 class DefaultCellarBootstrapTests(TestCase):
@@ -2359,6 +2404,12 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertEqual(response.status_code, 200)
 		self.assertContains(response, 'id="front-label-image"')
 		self.assertContains(response, 'id="back-label-image"')
+		self.assertContains(response, 'data-label-view=', count=6)
+		self.assertContains(response, 'data-clear-label-view=', count=6)
+		for side in ('front_left', 'front_right', 'back_left', 'back_right'):
+			self.assertContains(response, f'id="{side}-label-image"')
+			self.assertContains(response, f'name="{side}_label_image"')
+			self.assertContains(response, f'id="{side}-label-preview"')
 		self.assertContains(response, 'id="save-label-images"')
 		self.assertContains(response, 'id="create-style"')
 		self.assertContains(response, 'id="create-region"')
@@ -2488,6 +2539,131 @@ class DefaultCellarBootstrapTests(TestCase):
 			self.client.get(f"/help/role/{Role.objects.get(name='Read Only', namespace='cellar').pk}/")
 			self.assertEqual(self.client.post(url, {"product_id": product.pk}).status_code, 403)
 			analyze_label.assert_not_called()
+
+	@patch("cellar.views.extract_product_from_image")
+	def test_six_label_views_are_saved_reused_and_individually_removed(self, analyze_label):
+		with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+			owner = User.objects.create_user(username="six-label-views-owner")
+			create_default_cellar_and_rack(owner)
+			cellar = Cellar.objects.get(owner=owner)
+			style = Style.objects.create(name="Six View Style", cellar=cellar)
+			self.client.force_login(owner)
+			self.client.get("/cellar/r")
+			sides = [side for side, _ in ProductLabelImage.SIDE_CHOICES]
+			data = {"cellar": cellar.pk, "name": "Six View Wine", "year": "2020", "style": style.pk,
+				"current_value": "0", "vinyard": "", "csr": "", "producer_url": "", "save_label_images": "on"}
+			for side in sides:
+				data[f"{side}_label_image"] = SimpleUploadedFile(f"{side}.jpg", side.encode(), content_type="image/jpeg")
+			response = self.client.post("/cellar/product/add/", data)
+			self.assertEqual(response.status_code, 302)
+			product = Product.objects.get(cellar=cellar, name="Six View Wine")
+			self.assertEqual(set(product.label_images.values_list("side", flat=True)), set(sides))
+			analyze_label.return_value = {"name": product.name}
+			response = self.client.post("/cellar/product/analyze-label/", {"product_id": product.pk})
+			self.assertEqual(response.status_code, 200)
+			analyze_label.assert_called_once_with(b"front", "image/jpeg", back_image_bytes=b"front_left", back_content_type="image/jpeg",
+				additional_images=[(side.encode(), "image/jpeg") for side in sides[2:]])
+			analyze_label.reset_mock()
+			uploaded_views = {f"{side}_label_image": SimpleUploadedFile(f"{side}.jpg", side.encode(), content_type="image/jpeg") for side in sides}
+			response = self.client.post("/cellar/product/analyze-label/", uploaded_views)
+			self.assertEqual(response.status_code, 200)
+			analyze_label.assert_called_once_with(b"front", "image/jpeg", back_image_bytes=b"front_left", back_content_type="image/jpeg",
+				additional_images=[(side.encode(), "image/jpeg") for side in sides[2:]])
+			analyze_label.reset_mock()
+			response = self.client.post("/cellar/product/analyze-label/", {"product_id": product.pk,
+				"front_left_label_image": SimpleUploadedFile("replacement.png", b"replacement", content_type="image/png")})
+			self.assertEqual(response.status_code, 200)
+			self.assertEqual(analyze_label.call_args.kwargs["back_image_bytes"], b"replacement")
+			self.assertEqual(analyze_label.call_args.kwargs["back_content_type"], "image/png")
+			with product.label_images.get(side="front_left").image.open("rb") as saved:
+				self.assertEqual(saved.read(), b"front_left")
+			original = product.label_images.get(side="front_left")
+			old_path = Path(original.image.path)
+			with self.captureOnCommitCallbacks(execute=True):
+				response = self.client.post(f"/cellar/product/{product.pk}/", {
+					"cellar": cellar.pk, "name": product.name, "year": product.year, "style": style.pk,
+					"current_value": "0", "vinyard": "", "csr": "", "producer_url": "", "save_label_images": "on",
+					"front_left_label_image": SimpleUploadedFile("new.jpg", b"new", content_type="image/jpeg"),
+				})
+			self.assertEqual(response.status_code, 302)
+			self.assertFalse(old_path.exists())
+			replacement = product.label_images.get(side="front_left")
+			self.assertEqual(replacement.pk, original.pk)
+			with replacement.image.open("rb") as saved:
+				self.assertEqual(saved.read(), b"new")
+			with self.captureOnCommitCallbacks(execute=True):
+				response = self.client.post(f"/cellar/product/{product.pk}/", {
+					"cellar": cellar.pk, "name": product.name, "year": product.year, "style": style.pk,
+					"current_value": "0", "vinyard": "", "csr": "", "producer_url": "", "remove_label_sides": "back_right",
+				})
+			self.assertEqual(response.status_code, 302)
+			self.assertEqual(set(product.label_images.values_list("side", flat=True)), set(sides) - {"back_right"})
+
+	@patch("cellar.views.extract_product_from_image")
+	def test_product_rejects_invalid_rotated_image_before_saving(self, analyze_label):
+		owner = User.objects.create_user(username="invalid-rotated-label-owner")
+		create_default_cellar_and_rack(owner)
+		cellar = Cellar.objects.get(owner=owner)
+		style = Style.objects.create(name="Invalid Label Style", cellar=cellar)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		response = self.client.post("/cellar/product/add/", {
+			"cellar": cellar.pk, "name": "Invalid Label Wine", "year": "2020", "style": style.pk,
+			"current_value": "0", "vinyard": "", "csr": "", "producer_url": "", "save_label_images": "on",
+			"back_left_label_image": SimpleUploadedFile("label.heic", b"bad", content_type="image/heic"),
+		})
+		self.assertEqual(response.status_code, 200)
+		self.assertContains(response, 'Use a JPEG, PNG, or WebP image for the back left 30 degrees label.')
+		self.assertFalse(Product.objects.filter(cellar=cellar, name="Invalid Label Wine").exists())
+		oversized = SimpleUploadedFile("large.jpg", b"x" * (MAX_IMAGE_BYTES + 1), content_type="image/jpeg")
+		response = self.client.post("/cellar/product/add/", {
+			"cellar": cellar.pk, "name": "Oversized Label Wine", "year": "2020", "style": style.pk,
+			"current_value": "0", "vinyard": "", "csr": "", "producer_url": "", "save_label_images": "on",
+			"front_right_label_image": oversized,
+		})
+		self.assertEqual(response.status_code, 200)
+		self.assertContains(response, 'The front right 30 degrees label is too large.')
+		self.assertFalse(Product.objects.filter(cellar=cellar, name="Oversized Label Wine").exists())
+		oversized = SimpleUploadedFile("large.jpg", b"x" * (MAX_IMAGE_BYTES + 1), content_type="image/jpeg")
+		response = self.client.post("/cellar/product/analyze-label/", {"back_right_label_image": oversized})
+		self.assertEqual(response.status_code, 413)
+		analyze_label.assert_not_called()
+
+	@override_settings(VISION_API_KEY="test-key", VISION_API_URL="https://vision.example", VISION_MODEL="vision-model")
+	@patch("cellar.views.extract_product_from_image")
+	def test_rescan_with_only_a_saved_rotated_view(self, analyze_label):
+		with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+			owner = User.objects.create_user(username="rotated-only-label-owner")
+			create_default_cellar_and_rack(owner)
+			cellar = Cellar.objects.get(owner=owner)
+			style = Style.objects.create(name="Rotated Only Style", cellar=cellar)
+			product = Product.objects.create(cellar=cellar, name="Rotated Only Wine", style=style)
+			image = ProductLabelImage.objects.create(product=product, side=ProductLabelImage.BACK_RIGHT)
+			image.image.save("back_right.jpg", SimpleUploadedFile("back_right.jpg", b"rotated"))
+			self.client.force_login(owner)
+			self.client.get("/cellar/r")
+			page = self.client.get(f"/cellar/product/{product.pk}/")
+			self.assertContains(page, 'data-has-saved-labels="true"')
+			self.assertContains(page, 'View saved back right 30 degrees label')
+			analyze_label.return_value = {"name": product.name}
+			response = self.client.post("/cellar/product/analyze-label/", {"product_id": product.pk})
+			self.assertEqual(response.status_code, 200)
+			analyze_label.assert_called_once_with(b"rotated", "image/jpeg")
+
+	@patch("cellar.views.extract_product_from_image")
+	def test_label_analysis_rejects_duplicate_images_for_one_view(self, analyze_label):
+		owner = User.objects.create_user(username="duplicate-label-view-owner")
+		create_default_cellar_and_rack(owner)
+		self.client.force_login(owner)
+		self.client.get("/cellar/r")
+		response = self.client.post("/cellar/product/analyze-label/", {
+			"front_left_label_image": [
+				SimpleUploadedFile("first.jpg", b"first", content_type="image/jpeg"),
+				SimpleUploadedFile("second.jpg", b"second", content_type="image/jpeg"),
+			],
+		})
+		self.assertEqual(response.status_code, 400)
+		analyze_label.assert_not_called()
 
 	@patch("cellar.views.extract_product_from_image")
 	def test_label_analysis_rejects_unsupported_images(self, analyze_label):
@@ -2906,6 +3082,8 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertContains(response, "search-dim")
 		self.assertContains(response, 'id="rack-search-form" method="get"')
 		self.assertContains(response, 'form="rack-search-form"', count=2)
+		self.assertContains(response, '[role="search"] .btn {')
+		self.assertContains(response, 'justify-content: center;')
 
 	def test_style_archive_posts_and_redirects_to_style_list(self):
 		owner = User.objects.create_user(username="style-archive-user")
@@ -3217,6 +3395,7 @@ class DefaultCellarBootstrapTests(TestCase):
 		location.save(update_fields=["inventory"])
 		front = ProductLabelImage.objects.create(product=product, side=ProductLabelImage.FRONT)
 		back = ProductLabelImage.objects.create(product=product, side=ProductLabelImage.BACK)
+		rotated = ProductLabelImage.objects.create(product=product, side=ProductLabelImage.FRONT_LEFT)
 		self.client.force_login(owner)
 		self.client.get("/cellar/r")
 		response = self.client.post(
@@ -3227,7 +3406,8 @@ class DefaultCellarBootstrapTests(TestCase):
 		)
 		self.assertEqual(response.status_code, 200)
 		label_ids = {(image['pk'], image['side']) for image in response.json()['label_images']}
-		self.assertEqual(label_ids, {(front.pk, 'front'), (back.pk, 'back')})
+		self.assertEqual(label_ids, {(front.pk, 'front'), (back.pk, 'back'), (rotated.pk, 'front_left')})
+		self.assertEqual(next(image['label'] for image in response.json()['label_images'] if image['pk'] == rotated.pk), 'Front left 30 degrees')
 		for image in response.json()['label_images']:
 			self.assertEqual(image['url'], f"/cellar/product/label-image/{image['pk']}/")
 

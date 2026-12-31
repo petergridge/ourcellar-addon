@@ -11,9 +11,10 @@
 
 {% block content %}
 <style>
-  #label-preview {
+  .label-view-preview {
     width: 100%;
-    max-height: 360px;
+    aspect-ratio: 4 / 3;
+    max-height: 10rem;
     object-fit: contain;
     background: #f7f8f7;
   }
@@ -38,6 +39,11 @@
   }
   .product-assist-content {
     padding-top: 0.5rem;
+  }
+  .label-view-controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: 0.5rem;
   }
   @media (pointer: coarse) {
     .product-assist-content .form-check {
@@ -81,16 +87,17 @@
                 <label class="btn btn-outline-primary btn-sm mb-0" for="front-label-image">
                     <i class="bi bi-camera me-1" aria-hidden="true"></i>Front label
                 </label>
-                <input class="visually-hidden" id="front-label-image" name="front_label_image" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">
+                <input class="visually-hidden" id="front-label-image" name="front_label_image" data-label-view="front" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">
                 <label class="btn btn-outline-primary btn-sm mb-0" for="back-label-image">
                     <i class="bi bi-camera me-1" aria-hidden="true"></i>Back label
                 </label>
-                <input class="visually-hidden" id="back-label-image" name="back_label_image" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">
+                <input class="visually-hidden" id="back-label-image" name="back_label_image" data-label-view="back" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">
                 <button class="btn btn-primary btn-sm" id="analyze-label" type="button"
                   data-product-id="{{ form.instance.pk|default:'' }}"
                   data-saved-front="{% if label_images.front %}true{% else %}false{% endif %}"
                   data-saved-back="{% if label_images.back %}true{% else %}false{% endif %}"
-                  {% if not label_images.front and not label_images.back %}disabled{% endif %}>
+                  data-has-saved-labels="{% if label_images %}true{% else %}false{% endif %}"
+                  {% if not label_images %}disabled{% endif %}>
                   <i class="bi bi-stars me-1" aria-hidden="true"></i>Read label
                 </button>
             </div>
@@ -98,15 +105,28 @@
         <span class="small text-body-secondary" id="label-scan-status" role="status"></span>
         <div id="label-scan-content" class="product-assist-content" {% if not request.POST.create_style and not request.POST.create_region %}hidden{% endif %}>
         <p class="small text-body-secondary mb-2">Review every extracted value before saving.</p>
+        <div class="label-view-controls mb-3">
+          {% for side, label in label_view_choices %}
+            {% if side != 'front' and side != 'back' %}
+            <label class="btn btn-outline-secondary btn-sm mb-0" for="{{ side }}-label-image">
+              <i class="bi bi-camera me-1" aria-hidden="true"></i>{{ label }}
+            </label>
+            <input class="visually-hidden" id="{{ side }}-label-image" name="{{ side }}_label_image" data-label-view="{{ side }}" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">
+            {% endif %}
+          {% endfor %}
+        </div>
         <div class="row g-3 mb-3" id="label-preview-wrap">
-            <div class="col-md-6 d-none" id="front-preview-wrap">
-                <div class="small text-body-secondary mb-1">Front label</div>
-                <img id="front-label-preview" class="img-fluid rounded border" alt="Selected front bottle label preview">
+          {% for side, label in label_view_choices %}
+            <div class="col-md-4 d-none" id="{{ side }}-preview-wrap">
+                <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+                  <span class="small text-body-secondary">{{ label }} label</span>
+                  <button class="btn btn-outline-secondary btn-sm label-view-clear" type="button" data-clear-label-view="{{ side }}" aria-label="Clear selected {{ label|lower }} photo" title="Clear selected {{ label|lower }} photo">
+                    <i class="bi bi-x-lg" aria-hidden="true"></i>
+                  </button>
+                </div>
+                <img id="{{ side }}-label-preview" class="label-view-preview img-fluid rounded border" alt="Selected {{ label|lower }} bottle label preview">
             </div>
-            <div class="col-md-6 d-none" id="back-preview-wrap">
-                <div class="small text-body-secondary mb-1">Back label</div>
-                <img id="back-label-preview" class="img-fluid rounded border" alt="Selected back bottle label preview">
-            </div>
+          {% endfor %}
         </div>
         <div class="form-check mb-3">
             <input class="form-check-input" type="checkbox" id="save-label-images" name="save_label_images">
@@ -185,15 +205,15 @@
             {% for side, label_image in label_images.items %}
             <div class="d-flex flex-column gap-1">
             <button type="button" class="label-thumbnail-button"
-                    aria-label="View saved {{ side }} label"
+                    aria-label="View saved {{ label_image.get_side_display|lower }} label"
                     data-label-image-url="{% url 'cellar:product-label-image' label_image.pk %}"
-                    data-label-image-title="{{ side|title }} label">
-                <img src="{% url 'cellar:product-label-image' label_image.pk %}" alt="Saved {{ side }} bottle label">
+                    data-label-image-title="{{ label_image.get_side_display }} label">
+                  <img src="{% url 'cellar:product-label-image' label_image.pk %}" alt="Saved {{ label_image.get_side_display|lower }} bottle label">
             </button>
               <label class="form-check-label small" for="remove-label-{{ side }}">
                 <input class="form-check-input" type="checkbox" name="remove_label_sides" value="{{ side }}"
                      id="remove-label-{{ side }}" {% if side in removed_label_sides %}checked{% endif %}>
-                Remove {{ side }} label
+                Remove {{ label_image.get_side_display|lower }} label
               </label>
               </div>
             {% endfor %}
@@ -378,14 +398,9 @@
     return new File([blob], 'label.jpg', { type: 'image/jpeg' });
   }
 
-  const frontInput = document.getElementById('front-label-image');
-  const backInput = document.getElementById('back-label-image');
-  if (frontInput && backInput) {
+  const labelInputs = Array.from(document.querySelectorAll('input[data-label-view]'));
+  if (labelInputs.length) {
     const analyzeButton = document.getElementById('analyze-label');
-    const frontPreview = document.getElementById('front-label-preview');
-    const backPreview = document.getElementById('back-label-preview');
-    const frontPreviewWrap = document.getElementById('front-preview-wrap');
-    const backPreviewWrap = document.getElementById('back-preview-wrap');
     const scanStatus = document.getElementById('label-scan-status');
     const suggestions = document.getElementById('label-suggestions');
     const labelText = document.getElementById('label-text');
@@ -397,11 +412,10 @@
     const createRegionOption = document.getElementById('create-region-option');
     const createRegionCheckbox = document.getElementById('create-region');
     const previewUrls = new WeakMap();
-    const savedFront = analyzeButton.dataset.savedFront === 'true';
-    const savedBack = analyzeButton.dataset.savedBack === 'true';
+    const hasSavedLabels = analyzeButton.dataset.hasSavedLabels === 'true';
 
     function hasLabelImage() {
-      return Boolean(frontInput.files[0] || backInput.files[0] || savedFront || savedBack);
+      return hasSavedLabels || labelInputs.some(input => input.files.length > 0);
     }
 
     function clearCatalogCreateOptions() {
@@ -421,7 +435,9 @@
       document.getElementById('id_style').required = !createStyleCheckbox.checked;
     });
 
-    function updatePreview(input, preview, previewWrap) {
+    function updatePreview(input) {
+      const preview = document.getElementById(`${input.dataset.labelView}-label-preview`);
+      const previewWrap = document.getElementById(`${input.dataset.labelView}-preview-wrap`);
       if (previewUrls.has(preview)) URL.revokeObjectURL(previewUrls.get(preview));
       const image = input.files[0];
       previewWrap.classList.toggle('d-none', !image);
@@ -437,11 +453,16 @@
       clearCatalogCreateOptions();
     }
 
-    frontInput.addEventListener('change', () => updatePreview(frontInput, frontPreview, frontPreviewWrap));
-    backInput.addEventListener('change', () => updatePreview(backInput, backPreview, backPreviewWrap));
+    labelInputs.forEach(input => input.addEventListener('change', () => updatePreview(input)));
+    document.querySelectorAll('[data-clear-label-view]').forEach(button => {
+      button.addEventListener('click', () => {
+        const input = labelInputs.find(item => item.dataset.labelView === button.dataset.clearLabelView);
+        input.value = '';
+        updatePreview(input);
+      });
+    });
 
     analyzeButton.addEventListener('click', async function () {
-      const frontImage = frontInput.files[0];
       if (!hasLabelImage()) return;
       setAssistPanelOpen(document.getElementById('label-scan-toggle'), true);
       analyzeButton.disabled = true;
@@ -451,9 +472,9 @@
       const data = new FormData();
       try {
         if (analyzeButton.dataset.productId) data.append('product_id', analyzeButton.dataset.productId);
-        if (frontImage) data.append('front_label_image', await prepareLabelImage(frontImage));
-        const backImage = backInput.files[0];
-        if (backImage) data.append('back_label_image', await prepareLabelImage(backImage));
+        for (const input of labelInputs) {
+          if (input.files[0]) data.append(input.name, await prepareLabelImage(input.files[0]));
+        }
         const response = await fetch('{% url "cellar:product-label-analyze" %}', {
           method: 'POST',
           credentials: 'same-origin',

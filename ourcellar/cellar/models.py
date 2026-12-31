@@ -140,11 +140,22 @@ class Product(models.Model):
 
 class ProductLabelImage(models.Model):
     FRONT = 'front'
+    FRONT_LEFT = 'front_left'
+    FRONT_RIGHT = 'front_right'
     BACK = 'back'
-    SIDE_CHOICES = ((FRONT, 'Front'), (BACK, 'Back'))
+    BACK_LEFT = 'back_left'
+    BACK_RIGHT = 'back_right'
+    SIDE_CHOICES = (
+        (FRONT, 'Front'),
+        (FRONT_LEFT, 'Front left 30 degrees'),
+        (FRONT_RIGHT, 'Front right 30 degrees'),
+        (BACK, 'Back'),
+        (BACK_LEFT, 'Back left 30 degrees'),
+        (BACK_RIGHT, 'Back right 30 degrees'),
+    )
 
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='label_images')
-    side = models.CharField(max_length=5, choices=SIDE_CHOICES)
+    side = models.CharField(max_length=11, choices=SIDE_CHOICES)
     image = models.ImageField(upload_to='cellar/labels/%Y/%m/')
     uploaded_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
     uploaded_at = models.DateTimeField(default=timezone.now)

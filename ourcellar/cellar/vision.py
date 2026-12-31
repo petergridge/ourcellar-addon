@@ -8,6 +8,7 @@ from django.conf import settings
 
 
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
+MAX_VISION_IMAGES = 6
 SUPPORTED_IMAGE_TYPES = {
     "image/jpeg",
     "image/png",
@@ -89,7 +90,10 @@ def _prompt():
     )
 
 
-def extract_product_from_image(image_bytes, content_type, back_image_bytes=None, back_content_type=None):
+def extract_product_from_image(image_bytes, content_type, back_image_bytes=None, back_content_type=None, additional_images=None):
+    extra_images = list(additional_images or ())
+    if 1 + (back_image_bytes is not None) + len(extra_images) > MAX_VISION_IMAGES:
+        raise VisionAPIError("A maximum of six label images can be analyzed at once.")
     api_key = getattr(settings, "VISION_API_KEY", "").strip()
     api_url = _normalize_api_url(getattr(settings, "VISION_API_URL", ""))
     model = getattr(settings, "VISION_MODEL", "").strip()
@@ -101,7 +105,7 @@ def extract_product_from_image(image_bytes, content_type, back_image_bytes=None,
     encoded_image = base64.b64encode(image_bytes).decode("ascii")
     content_blocks = [
         {"type": "text", "text": (
-            "Analyze the provided wine label images. "
+            "Analyze the provided wine label images, including rotated views of the front and back. "
             "Combine only visible information from the images. "
             + _prompt()
         )},
@@ -119,6 +123,16 @@ def extract_product_from_image(image_bytes, content_type, back_image_bytes=None,
             "type": "image_url",
             "image_url": {
                 "url": f"data:{back_content_type or content_type};base64,{encoded_back}",
+                "detail": "high",
+            },
+        })
+
+    for extra_bytes, extra_content_type in extra_images:
+        encoded_extra = base64.b64encode(extra_bytes).decode("ascii")
+        content_blocks.append({
+            "type": "image_url",
+            "image_url": {
+                "url": f"data:{extra_content_type};base64,{encoded_extra}",
                 "detail": "high",
             },
         })

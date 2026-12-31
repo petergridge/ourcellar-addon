@@ -447,15 +447,16 @@
                 strip.className = "label-thumbnail-strip";
                 for (const labelImage of product.label_images) {
                     const imageUrl = labelImage.url;
+                    const label = labelImage.label || labelImage.side;
                     const button = document.createElement("button");
                     button.type = "button";
                     button.className = "label-thumbnail-button";
-                    button.setAttribute("aria-label", `View ${labelImage.side} label for ${product.name}`);
+                    button.setAttribute("aria-label", `View ${label} label for ${product.name}`);
                     const thumbnail = document.createElement("img");
                     thumbnail.src = imageUrl;
-                    thumbnail.alt = `${labelImage.side} label for ${product.name}`;
+                    thumbnail.alt = `${label} label for ${product.name}`;
                     button.append(thumbnail);
-                    button.addEventListener("click", () => openLabelViewer(imageUrl, `${product.name} ${labelImage.side} label`));
+                    button.addEventListener("click", () => openLabelViewer(imageUrl, `${product.name} ${label} label`));
                     strip.append(button);
                 }
                 details.append(strip);

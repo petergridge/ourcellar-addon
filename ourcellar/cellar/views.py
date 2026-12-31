@@ -1068,8 +1068,9 @@ def ProductLabelAnalyzeView(request):
         product = get_object_or_404(models.Product, pk=int(product_id), cellar=cellar)
         saved_images = {image.side: image for image in product.label_images.all()}
 
-    front_image = request.FILES.get('front_label_image') or request.FILES.get('label_image')
-    back_image = request.FILES.get('back_label_image')
+    for side, _ in models.ProductLabelImage.SIDE_CHOICES:
+        if len(request.FILES.getlist(f'{side}_label_image')) > 1:
+            return JsonResponse({'status': 'ERROR', 'message': 'Choose only one image for each label view.'}, status=400)
 
     def read_image(image, label):
         if image.content_type not in SUPPORTED_IMAGE_TYPES:
@@ -1105,8 +1106,11 @@ def ProductLabelAnalyzeView(request):
         return (image_bytes, content_type), None
 
     image_data = []
-    for label, uploaded in (('front', front_image), ('back', back_image)):
-        saved = saved_images.get(label)
+    for side, label in models.ProductLabelImage.SIDE_CHOICES:
+        uploaded = request.FILES.get(f'{side}_label_image')
+        if side == models.ProductLabelImage.FRONT and not uploaded:
+            uploaded = request.FILES.get('label_image')
+        saved = saved_images.get(side)
         if uploaded:
             data, error_response = read_image(uploaded, label)
         elif saved:
@@ -1123,12 +1127,10 @@ def ProductLabelAnalyzeView(request):
     back_data = image_data[1] if len(image_data) > 1 else None
     try:
         if back_data:
-            extracted = extract_product_from_image(
-                front_data[0],
-                front_data[1],
-                back_image_bytes=back_data[0],
-                back_content_type=back_data[1],
-            )
+            options = {'back_image_bytes': back_data[0], 'back_content_type': back_data[1]}
+            if len(image_data) > 2:
+                options['additional_images'] = image_data[2:]
+            extracted = extract_product_from_image(front_data[0], front_data[1], **options)
         else:
             extracted = extract_product_from_image(front_data[0], front_data[1])
     except VisionConfigurationError as exc:
@@ -1179,6 +1181,25 @@ def ProductWineResearchView(request):
     return JsonResponse({'status': 'OK', **result})
 
 
+def _validate_saved_label_uploads(request, form):
+    if request.POST.get('save_label_images') != 'on':
+        return True
+    valid = True
+    for side, label in models.ProductLabelImage.SIDE_CHOICES:
+        uploads = request.FILES.getlist(f'{side}_label_image')
+        if len(uploads) > 1:
+            form.add_error(None, f'Choose only one image for the {label.lower()} label.')
+            valid = False
+        for uploaded in uploads:
+            if uploaded.content_type not in SUPPORTED_IMAGE_TYPES:
+                form.add_error(None, f'Use a JPEG, PNG, or WebP image for the {label.lower()} label.')
+                valid = False
+            elif uploaded.size > MAX_IMAGE_BYTES:
+                form.add_error(None, f'The {label.lower()} label is too large. Use an image under 8 MB.')
+                valid = False
+    return valid
+
+
 class ProductCreateView(LoginRequiredMixin,UserPassesTestMixin,CreateView):
     login_url = '/'
     form_class= forms.Product_Form
@@ -1186,6 +1207,7 @@ class ProductCreateView(LoginRequiredMixin,UserPassesTestMixin,CreateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        context['label_view_choices'] = models.ProductLabelImage.SIDE_CHOICES
         context['vision_enabled'] = bool(
             settings.VISION_API_KEY.strip()
             and settings.VISION_API_URL.strip()
@@ -1229,6 +1251,8 @@ class ProductCreateView(LoginRequiredMixin,UserPassesTestMixin,CreateView):
         cellar = get_object_or_404(models.Cellar, pk=self.request.session.get('cellar'), active=True)
         if form.cleaned_data['cellar'].pk != cellar.pk:
             form.add_error('cellar', 'The product must belong to the active cellar.')
+            return self.form_invalid(form)
+        if not _validate_saved_label_uploads(self.request, form):
             return self.form_invalid(form)
 
         style = form.cleaned_data.get('style')
@@ -1294,7 +1318,7 @@ class ProductCreateView(LoginRequiredMixin,UserPassesTestMixin,CreateView):
         save_images = self.request.POST.get('save_label_images') == 'on'
         if save_images:
             from django.core.files.base import ContentFile
-            for side in ('front', 'back'):
+            for side, _ in models.ProductLabelImage.SIDE_CHOICES:
                 uploaded = self.request.FILES.get(f'{side}_label_image')
                 if uploaded:
                     image_record, _ = models.ProductLabelImage.objects.update_or_create(
@@ -1348,10 +1372,9 @@ class ProductUpdateView(LoginRequiredMixin,UserPassesTestMixin,UpdateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['label_images'] = {
-            image.side: image
-            for image in self.object.label_images.select_related('uploaded_by').all()
-        }
+        images = {image.side: image for image in self.object.label_images.select_related('uploaded_by').all()}
+        context['label_view_choices'] = models.ProductLabelImage.SIDE_CHOICES
+        context['label_images'] = {side: images[side] for side, _ in models.ProductLabelImage.SIDE_CHOICES if side in images}
         context['removed_label_sides'] = self.request.POST.getlist('remove_label_sides')
         context['vision_enabled'] = bool(
             settings.VISION_API_KEY.strip()
@@ -1364,13 +1387,15 @@ class ProductUpdateView(LoginRequiredMixin,UserPassesTestMixin,UpdateView):
         if form.cleaned_data['cellar'].pk != self.object.cellar_id:
             form.add_error('cellar', 'The product must remain in its current cellar.')
             return self.form_invalid(form)
+        if not _validate_saved_label_uploads(self.request, form):
+            return self.form_invalid(form)
         with transaction.atomic():
             self.object = form.save()
-            sides = set(self.request.POST.getlist('remove_label_sides')) & {'front', 'back'}
+            sides = set(self.request.POST.getlist('remove_label_sides')) & {side for side, _ in models.ProductLabelImage.SIDE_CHOICES}
             _delete_product_label_images(self.object.label_images.filter(side__in=sides))
             if self.request.POST.get('save_label_images') == 'on':
                 from django.core.files.base import ContentFile
-                for side in ('front', 'back'):
+                for side, _ in models.ProductLabelImage.SIDE_CHOICES:
                     uploaded = self.request.FILES.get(f'{side}_label_image')
                     if uploaded:
                         image_record, _ = models.ProductLabelImage.objects.update_or_create(
@@ -1378,7 +1403,11 @@ class ProductUpdateView(LoginRequiredMixin,UserPassesTestMixin,UpdateView):
                             side=side,
                             defaults={'uploaded_by': self.request.user},
                         )
+                        old_storage = image_record.image.storage
+                        old_name = image_record.image.name
                         image_record.image.save(uploaded.name, ContentFile(uploaded.read(MAX_IMAGE_BYTES + 1)), save=True)
+                        if old_name and old_name != image_record.image.name:
+                            _schedule_label_file_deletion(old_storage, old_name)
             return super().form_valid(form)
 
 class ProductCopyView(LoginRequiredMixin,UserPassesTestMixin,CreateView):
@@ -1421,15 +1450,19 @@ class ProductCopyView(LoginRequiredMixin,UserPassesTestMixin,CreateView):
         target = reverse('cellar:purchase-add', args=[self.object.pk])
         return HttpResponseRedirect(target) 
     
+def _schedule_label_file_deletion(storage, filename):
+    def delete_file():
+        if not models.ProductLabelImage.objects.filter(image=filename).exists():
+            storage.delete(filename)
+    transaction.on_commit(delete_file)
+
+
 def _delete_product_label_images(images):
     for image in images:
         storage, filename = image.image.storage, image.image.name
         image.delete()
         if filename:
-            def delete_file(storage=storage, filename=filename):
-                if not models.ProductLabelImage.objects.filter(image=filename).exists():
-                    storage.delete(filename)
-            transaction.on_commit(delete_file)
+            _schedule_label_file_deletion(storage, filename)
 
 
 class ProductDeleteView(LoginRequiredMixin,UserPassesTestMixin,View):
@@ -2589,6 +2622,7 @@ def AJAXCellInfo(request, pk):
                 {
                     'pk': image['pk'],
                     'side': image['side'],
+                    'label': dict(models.ProductLabelImage.SIDE_CHOICES).get(image['side'], image['side']),
                     'url': reverse('cellar:product-label-image', args=[image['pk']]),
                 }
                 for image in label_images

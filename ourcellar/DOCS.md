@@ -55,18 +55,19 @@ name, year, vineyard, region, style, current value, and producer website where
 useful.
 
 If label scanning is configured, select **Front label** or **Back label** on an
-iPad or Android device, take a clear photo, and choose **Read label**. The scan
-options expand when an image is selected; select **Scan bottle label** to open
-or close them manually. Review every extracted
-field before saving. AI is helpful, but it has not tasted the wine and may still
-mistake a decorative word for the actual product name.
+iPad or Android device and take a clear photo. Expand **Scan bottle label** for
+four optional 30-degree left and right views, giving up to six photos in one
+vision request. Each photo must be JPEG, PNG, or WebP and no larger than 8 MB.
+Additional images may increase provider charges. Choose **Read label** and review
+every extracted field before saving. AI is helpful, but it has not tasted the
+wine and may still mistake a decorative word for the actual product name.
 
 When a bottle size is visible, label scanning can fill the product's bottle size
 in millilitres. Check the value before saving; the size also prefills pricing
 research. On an existing product with saved labels, choose **Read label** again
-to reuse them. A newly selected image replaces the saved image for that side
+to reuse them. A newly selected image replaces the saved image for that view
 for the scan; saving the replacement still requires selecting **Save label images**
-and saving the product.
+and saving the product. Each saved view can be removed separately.
 
 After label review, **Find wine details** is available as an optional OpenAI web
 search. Expand **OpenAI wine research** to select cellaring, sensory, serving,

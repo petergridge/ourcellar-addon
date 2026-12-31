@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.45
+
+- Scan up to six front, back, and 30-degree label views in one vision request; optionally save and reuse each view.
+- Center Search button text on mobile devices.
+
 ## 1.1.44
 
 - Make navigation, tables, and rack and product toolbars more compact while retaining touch-friendly controls.
