@@ -224,6 +224,7 @@
     </section>
     {% endif %}
         {% bootstrap_form form layout="horizontal" %}
+        <div id="researched-note-link-previews" class="mt-2"></div>
         <div class="form-actions">
             <button class="btn btn-primary btn-sm" type="submit"><i class="bi bi-check-lg me-1" aria-hidden="true"></i>Save product</button>
             <a class="btn btn-outline-secondary btn-sm" href="{% url 'cellar:product-list' %}">Cancel</a>
@@ -260,6 +261,48 @@
       if (!wineVolume.value || wineVolume.value === previousProductVolume) wineVolume.value = productVolume.value;
       previousProductVolume = productVolume.value;
     });
+    const researchedNoteFields = ['cellaring_notes', 'sensory_notes', 'serving_notes', 'ratings_notes', 'pricing_notes'];
+    const linkPreviewHost = document.getElementById('researched-note-link-previews');
+
+    if (linkPreviewHost) {
+      for (const fieldName of researchedNoteFields) {
+        const field = document.getElementById(`id_${fieldName}`);
+        if (!field) continue;
+        const preview = document.createElement('div');
+        preview.className = 'researched-note-link-preview mb-2';
+        preview.dataset.noteField = fieldName;
+        preview.hidden = true;
+        const label = document.createElement('div');
+        label.className = 'small text-body-secondary mb-1';
+        label.textContent = 'Links in this note:';
+        const links = document.createElement('div');
+        links.className = 'd-flex flex-wrap gap-2';
+        preview.append(label, links);
+        field.parentElement.append(preview);
+
+        const refresh = () => {
+          const matches = [...new Set(Array.from(String(field.value).matchAll(/https?:\/\/[^\s<]+/gi), match => match[0].replace(/[),.;!?]+$/, '')))];
+          links.replaceChildren();
+          preview.hidden = matches.length === 0;
+          for (const rawUrl of matches) {
+            try {
+              const parsed = new URL(rawUrl, window.location.origin);
+              if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
+              const link = document.createElement('a');
+              link.href = parsed.href;
+              link.target = '_blank';
+              link.rel = 'noopener noreferrer';
+              link.className = 'btn btn-outline-secondary btn-sm';
+              link.textContent = parsed.hostname;
+              links.append(link);
+            } catch (_) {}
+          }
+        };
+        field.addEventListener('input', refresh);
+        refresh();
+      }
+    }
+
     const fieldLabels = {
       drinking_window_start: 'Drinking window', cellaring_notes: 'Cellaring', sensory_notes: 'Sensory',
       serving_notes: 'Serving', ratings_notes: 'Ratings', pricing_notes: 'Pricing',

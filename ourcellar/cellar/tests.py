@@ -338,6 +338,8 @@ class WineResearchTests(TestCase):
 			self.assertContains(response, f'id="id_{field}"')
 			self.assertContains(response, f'data-wine-field="{field}"')
 		self.assertContains(response, 'id="research-volume"')
+		self.assertContains(response, 'researched-note-link-previews')
+		self.assertContains(response, 'appendLinkedText')
 		self.assertContains(response, 'const appendLinkedText = (container, text) =>')
 		self.assertContains(response, 'link.rel = \'noopener noreferrer\'')
 		self.assertContains(response, 'id="id_barcode"')

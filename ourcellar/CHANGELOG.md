@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.57
+
+- Show safe clickable URL previews beside researched note fields while preserving editable plain text.
+
 ## 1.1.56
 
 - Present HTTP and HTTPS URLs in researched notes as safe clickable links.
