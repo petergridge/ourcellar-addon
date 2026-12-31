@@ -280,6 +280,7 @@
         name: document.getElementById('id_name').value.trim(),
         vinyard: document.getElementById('id_vinyard').value.trim(),
         year: document.getElementById('id_year').value.trim(),
+        barcode: document.getElementById('id_barcode').value.trim(),
         region: region && region.selectedOptions.length ? region.selectedOptions[0].textContent.trim() : '',
         bottle_volume_ml: selectedCategories().includes('pricing') ? wineVolume.value.trim() : '',
         categories: selectedCategories(),

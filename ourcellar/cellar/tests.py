@@ -187,7 +187,7 @@ class WineResearchTests(TestCase):
 				self.assertEqual(payload["model"], expected_model)
 
 	def test_selected_categories_and_matching_guards(self):
-		identity = {"name": "Wine", "year": "2020", "categories": ["sensory", "pricing"], "bottle_volume_ml": "750"}
+		identity = {"name": "Wine", "year": "2020", "barcode": "0123456789012", "categories": ["sensory", "pricing"], "bottle_volume_ml": "750"}
 		result = {"match_status": "confirmed", "matched_name": "Wine", "matched_vintage": "2020", "matched_bottle_volume_ml": "750", "sensory_notes": "Cherry", "pricing_notes": "$20"}
 		provider_response = MagicMock()
 		with patch("cellar.wine_research.request.build_opener") as opener:
@@ -204,6 +204,8 @@ class WineResearchTests(TestCase):
 					self.assertEqual(response["pricing_notes"], expected_price)
 			payload = json.loads(opener.return_value.open.call_args.args[0].data)
 			schema = payload["text"]["format"]["schema"]["properties"]
+			self.assertIn("Barcode: 0123456789012", payload["input"])
+			self.assertIn("does not prove a vintage match", payload["instructions"])
 			self.assertIn("sensory_notes", schema)
 			self.assertIn("pricing_notes", schema)
 			self.assertNotIn("serving_notes", schema)
@@ -221,13 +223,14 @@ class WineResearchTests(TestCase):
 	def test_search_validates_and_forwards_categories(self):
 		with patch("cellar.views.find_wine_details", return_value={}) as search:
 			response = self.client.post("/cellar/product/find-wine-details/", {
-				"name": "Wine", "year": "2020", "categories": ["sensory", "pricing"], "bottle_volume_ml": "750",
+				"name": "Wine", "year": "2020", "barcode": "0123456789012", "categories": ["sensory", "pricing"], "bottle_volume_ml": "750",
 			})
 			self.assertEqual(response.status_code, 200)
 			self.assertEqual(search.call_args.args[0]["categories"], ["sensory", "pricing"])
 			self.assertEqual(search.call_args.args[0]["bottle_volume_ml"], "750")
+			self.assertEqual(search.call_args.args[0]["barcode"], "0123456789012")
 			search.reset_mock()
-			for data in ({"categories": ["unknown"]}, {"categories": ["pricing"]}, {"categories": ["pricing"], "bottle_volume_ml": "0"}):
+			for data in ({"categories": ["unknown"]}, {"categories": ["pricing"]}, {"categories": ["pricing"], "bottle_volume_ml": "0"}, {"barcode": "123abc"}, {"barcode": "1" * 33}):
 				with self.subTest(data=data):
 					response = self.client.post("/cellar/product/find-wine-details/", {"name": "Wine", "year": "2020", **data})
 					self.assertEqual(response.status_code, 400)
@@ -242,6 +245,7 @@ class WineResearchTests(TestCase):
 			self.assertContains(response, f'id="id_{field}"')
 			self.assertContains(response, f'data-wine-field="{field}"')
 		self.assertContains(response, 'id="research-volume"')
+		self.assertContains(response, 'id="id_barcode"')
 		self.assertContains(response, 'id="label-scan-content" class="product-assist-content" hidden')
 		self.assertContains(response, 'id="wine-details-content" class="product-assist-content" hidden')
 		self.assertContains(response, 'aria-controls="label-scan-content" aria-expanded="false"')
@@ -262,6 +266,7 @@ class WineResearchTests(TestCase):
 		response = self.client.post("/cellar/product/add/", {
 			"name": "Sourced Wine", "year": "2020", "cellar": self.cellar.pk,
 			"bottle_volume_ml": "750",
+			"barcode": "0123456789012",
 			"vinyard": "Producer", "style": self.style.pk, "csr": "", "current_value": "0",
 			"producer_url": "", "drinking_window": "2025-2035",
 			"drinking_window_source": "https://example.com/window",
@@ -275,12 +280,30 @@ class WineResearchTests(TestCase):
 		product = Product.objects.get(name="Sourced Wine")
 		self.assertEqual(product.drinking_window, "2025-2035")
 		self.assertEqual(product.bottle_volume_ml, 750)
+		self.assertEqual(product.barcode, "0123456789012")
 		self.assertIn("example.com/storage", product.cellaring_notes_source)
 		self.assertEqual(product.sensory_notes, "Cherry")
 		self.assertEqual(product.serving_notes, "Serve cool")
 		self.assertEqual(product.ratings_notes, "Critic: 90 points")
 		self.assertEqual(product.pricing_notes, "750 ml: $20")
 		self.assertIn("example.com/price", product.pricing_notes_source)
+
+	def test_product_barcode_validation_and_update_preservation(self):
+		product = Product.objects.create(cellar=self.cellar, name="Barcode Wine", year="2020", style=self.style, barcode="0012345678905")
+		url = f"/cellar/product/{product.pk}/"
+		data = {"name": product.name, "year": product.year, "cellar": self.cellar.pk, "style": self.style.pk,
+			"current_value": "0", "vinyard": "", "csr": "", "producer_url": ""}
+		self.assertEqual(self.client.post(url, data).status_code, 302)
+		product.refresh_from_db()
+		self.assertEqual(product.barcode, "0012345678905")
+		invalid = self.client.post(url, {**data, "barcode": "12A34"})
+		self.assertEqual(invalid.status_code, 200)
+		self.assertIn("barcode", invalid.context["form"].errors)
+		product.refresh_from_db()
+		self.assertEqual(product.barcode, "0012345678905")
+		self.assertEqual(self.client.post(url, {**data, "barcode": ""}).status_code, 302)
+		product.refresh_from_db()
+		self.assertEqual(product.barcode, "")
 
 	def test_product_sources_are_hidden_and_preserved_on_edit(self):
 		source_fields = ("drinking_window_source", "cellaring_notes_source", "sensory_notes_source", "serving_notes_source", "ratings_notes_source", "pricing_notes_source")
@@ -345,6 +368,7 @@ class VisionClientTests(SimpleTestCase):
 		self.assertEqual(result["name"], "Label Wine")
 		self.assertEqual(payload["model"], "test-model")
 		self.assertIn("bottle_volume_ml", payload["messages"][0]["content"][0]["text"])
+		self.assertIn("barcode must be a string", payload["messages"][0]["content"][0]["text"])
 		self.assertEqual(payload["response_format"], {"type": "json_object"})
 		self.assertEqual(
 			payload["messages"][0]["content"][1]["image_url"]["url"],
@@ -641,6 +665,27 @@ class LabelViewMigrationTests(TransactionTestCase):
 			for side in ("front_left", "front_right", "back_left", "back_right"):
 				new_images.create(product_id=product.pk, side=side, image=f"labels/{side}.jpg")
 			self.assertEqual(new_images.filter(product_id=product.pk).count(), 6)
+		finally:
+			executor = MigrationExecutor(connection)
+			executor.migrate(executor.loader.graph.leaf_nodes())
+
+
+class ProductBarcodeMigrationTests(TransactionTestCase):
+	def test_upgrade_preserves_existing_products(self):
+		previous = [("cellar", "0020_alter_productlabelimage_side")]
+		target = [("cellar", "0021_product_barcode")]
+		executor = MigrationExecutor(connection)
+		executor.migrate(previous)
+		try:
+			old_apps = executor.loader.project_state(previous).apps
+			cellar = old_apps.get_model("cellar", "Cellar").objects.create(name="Existing barcode cellar")
+			style = old_apps.get_model("cellar", "Style").objects.create(name="Existing barcode style", cellar=cellar)
+			product = old_apps.get_model("cellar", "Product").objects.create(cellar=cellar, style=style, name="Existing barcode wine", year="NV")
+			executor = MigrationExecutor(connection)
+			executor.migrate(target)
+			new_products = executor.loader.project_state(target).apps.get_model("cellar", "Product").objects
+			upgraded = new_products.get(pk=product.pk)
+			self.assertEqual((upgraded.name, upgraded.year, upgraded.barcode), ("Existing barcode wine", "NV", ""))
 		finally:
 			executor = MigrationExecutor(connection)
 			executor.migrate(executor.loader.graph.leaf_nodes())
@@ -2448,6 +2493,7 @@ class DefaultCellarBootstrapTests(TestCase):
 			"name": "Reserve Shiraz",
 			"year": 2021,
 			"bottle_volume_ml": 750,
+			"barcode": "0012345678905",
 			"vinyard": "Example Estate",
 			"country": "Australia",
 			"state": "South Australia",
@@ -2468,12 +2514,20 @@ class DefaultCellarBootstrapTests(TestCase):
 			"producer_url": "https://example.com/wine",
 			"year": "2021",
 			"bottle_volume_ml": 750,
+			"barcode": "0012345678905",
 			"style": style.pk,
 			"csr": region.pk,
 		})
 		self.assertEqual(response.json()["confidence"], {"name": 0.96})
 		self.assertEqual(response.json()["raw_text"], "EXAMPLE ESTATE RESERVE SHIRAZ 2021")
 		analyze_label.assert_called_once_with(b"jpeg-data", "image/jpeg")
+		for invalid_barcode in (None, 123456789, "12A34", "1" * 33):
+			with self.subTest(invalid_barcode=invalid_barcode):
+				analyze_label.return_value = {"barcode": invalid_barcode}
+				invalid_response = self.client.post("/cellar/product/analyze-label/", {
+					"label_image": SimpleUploadedFile("label.jpg", b"jpeg-data", content_type="image/jpeg"),
+				})
+				self.assertNotIn("barcode", invalid_response.json()["fields"])
 		for invalid_volume in (None, True, 0, 30001, "750 ml", 1.5):
 			with self.subTest(invalid_volume=invalid_volume):
 				analyze_label.return_value = {"bottle_volume_ml": invalid_volume}
@@ -3433,6 +3487,7 @@ class DefaultCellarBootstrapTests(TestCase):
 			cellar=cellar,
 			name="Details Wine",
 			style=style,
+			barcode="0012345678905",
 			bottle_volume_ml=750,
 			current_value="25.00",
 			sensory_notes="Cherry and spice",
@@ -3498,6 +3553,7 @@ class DefaultCellarBootstrapTests(TestCase):
 		self.assertEqual(details["name"], "Details Wine")
 		self.assertEqual(str(details["year"]), "2020")
 		self.assertEqual(details["style"], "Details Style")
+		self.assertEqual(details["barcode"], "0012345678905")
 		self.assertEqual(details["bottle_volume_ml"], 750)
 		self.assertEqual(details["current_value"], "25.00")
 		self.assertEqual(details["sensory_notes"], "Cherry and spice")

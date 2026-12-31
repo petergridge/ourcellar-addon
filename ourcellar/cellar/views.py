@@ -996,6 +996,12 @@ def _matched_product_fields(extracted, cellar):
     elif isinstance(year, int) and 1950 <= year <= 2100:
         fields['year'] = str(year)
 
+    barcode = extracted.get('barcode')
+    if isinstance(barcode, str):
+        barcode = barcode.strip()
+        if barcode and len(barcode) <= 32 and barcode.isascii() and barcode.isdigit():
+            fields['barcode'] = barcode
+
     volume = extracted.get('bottle_volume_ml')
     if not isinstance(volume, bool) and valid_bottle_volume(str(volume)):
         fields['bottle_volume_ml'] = int(volume)
@@ -1028,7 +1034,7 @@ def _matched_product_fields(extracted, cellar):
         raw_confidence = {}
     confidence = {}
     for key, value in raw_confidence.items():
-        if key not in {'name', 'year', 'vinyard', 'country', 'state', 'region', 'style', 'producer_url', 'bottle_volume_ml'}:
+        if key not in {'name', 'year', 'vinyard', 'country', 'state', 'region', 'style', 'producer_url', 'barcode', 'bottle_volume_ml'}:
             continue
         try:
             confidence[key] = max(0, min(1, float(value)))
@@ -1160,6 +1166,10 @@ def ProductWineResearchView(request):
         'year': request.POST.get('year', '').strip()[:10],
         'region': request.POST.get('region', '').strip()[:300],
     }
+    barcode = request.POST.get('barcode', '').strip()
+    if barcode and (len(barcode) > 32 or not barcode.isascii() or not barcode.isdigit()):
+        return JsonResponse({'status': 'ERROR', 'message': 'Enter barcode digits only, up to 32 digits.'}, status=400)
+    identity['barcode'] = barcode
     if not identity['name']:
         return JsonResponse({'status': 'ERROR', 'message': 'Enter the wine name before searching.'}, status=400)
     if not identity['year']:
@@ -2601,6 +2611,7 @@ def AJAXCellInfo(request, pk):
             'slot': slot,
             'name': product.name,
             'year': product.year,
+            'barcode': product.barcode,
             'bottle_volume_ml': product.bottle_volume_ml,
             'style': product.style.name if product.style else '',
             'country': country,

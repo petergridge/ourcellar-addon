@@ -75,7 +75,9 @@ def find_wine_details(identity):
         },
         'instructions': (
             'Search for the exact named wine and vintage. Do not infer a match or substitute '
-            'a different vintage. If the match is uncertain or not found, say so and leave '
+            'a different vintage. Use the barcode, when supplied, as a search hint; it may be '
+            'shared by multiple vintages and does not prove a vintage match. '
+            'If the match is uncertain or not found, say so and leave '
             'all detail fields empty. Return only sourced, concise values for the requested categories. '
             'Sensory notes describe aromas and flavours; serving notes cover temperature, decanting and food. '
             'Ratings must identify the critic, score and vintage. Prices must identify currency, '
@@ -89,6 +91,7 @@ def find_wine_details(identity):
             f"Wine name: {identity.get('name', '')}\n"
             f"Vintage: {identity.get('year', '')}\n"
             f"Region: {identity.get('region', '')}\n"
+            f"Barcode: {identity.get('barcode', '')}\n"
             f"Research categories: {', '.join(categories)}\n"
             f"Bottle size (ml): {volume}"
         ),

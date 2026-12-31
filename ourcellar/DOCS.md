@@ -63,7 +63,8 @@ every extracted field before saving. AI is helpful, but it has not tasted the
 wine and may still mistake a decorative word for the actual product name.
 
 When a bottle size is visible, label scanning can fill the product's bottle size
-in millilitres. Check the value before saving; the size also prefills pricing
+in millilitres and suggest visible barcode digits. Review both before saving;
+enter barcode digits as text so leading zeros are retained. The size also prefills pricing
 research. On an existing product with saved labels, choose **Read label** again
 to reuse them. A newly selected image replaces the saved image for that view
 for the scan; saving the replacement still requires selecting **Save label images**
@@ -72,12 +73,13 @@ and saving the product. Each saved view can be removed separately.
 After label review, **Find wine details** is available as an optional OpenAI web
 search. Expand **OpenAI wine research** to select cellaring, sensory, serving,
 ratings, or pricing. It sends the
-reviewed wine name, vintage, vineyard/producer, region and selected categories;
+reviewed wine name, vintage, vineyard/producer, region, optional barcode and selected categories;
 pricing also requires a bottle size in millilitres. Searches may incur provider
 charges and can return uncertain or incorrect information. The result includes
 the matched identity, requested notes and search citations. Citations show which
 sources were returned, but do not independently verify every claim. Review the
-vintage, bottle size, prices and sources before applying any result. Nothing is
+vintage, bottle size, prices and sources before applying any result. A barcode is
+an identification hint and may be shared across vintages. Nothing is
 saved until you explicitly apply a detail and save the product. Existing values
 are replaced only after a confirmation prompt. Research does not update the
 product's current value automatically.

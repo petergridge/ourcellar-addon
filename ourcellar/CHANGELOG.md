@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.46
+
+- Capture and store optional product barcodes for use as an identification hint during wine research.
+
 ## 1.1.45
 
 - Scan up to six front, back, and 30-degree label views in one vision request; optionally save and reuse each view.

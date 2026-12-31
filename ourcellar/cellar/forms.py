@@ -245,6 +245,7 @@ class Product_Form(forms.ModelForm):
         fields = [
             'name',
             'year',
+            'barcode',
             'bottle_volume_ml',
             'vinyard',
             'csr',
@@ -264,6 +265,7 @@ class Product_Form(forms.ModelForm):
         widgets = {
             'cellar': forms.HiddenInput(),
             'name': forms.TextInput(attrs={"class":"p-1 form-control"}),
+            'barcode': forms.TextInput(attrs={"class":"p-1 form-control", "inputmode":"numeric", "autocomplete":"off"}),
             'bottle_volume_ml': forms.NumberInput(attrs={"class":"p-1 form-control", "min": 1, "max": 30000}),
             'vinyard': forms.TextInput(attrs={"class":"p-1 form-control"}),
             'producer_url': forms.TextInput(attrs={"class":"p-1 form-control",'placeholder': 'Search'}),
@@ -313,6 +315,8 @@ class Product_Update_Form(forms.ModelForm):
         for field in PRODUCT_SOURCE_FIELDS:
             if field not in self.data:
                 cleaned_data[field] = getattr(self.instance, field)
+        if 'barcode' not in self.data:
+            cleaned_data['barcode'] = self.instance.barcode
         return cleaned_data
 
     class Meta:
@@ -320,6 +324,7 @@ class Product_Update_Form(forms.ModelForm):
         fields = [
             'name',
             'year',
+            'barcode',
             'bottle_volume_ml',
             'vinyard',
             'csr',
@@ -339,6 +344,7 @@ class Product_Update_Form(forms.ModelForm):
         widgets = {
             'cellar': forms.HiddenInput(),
             'name': forms.TextInput(attrs={"class":"p-1 form-control"}),
+            'barcode': forms.TextInput(attrs={"class":"p-1 form-control", "inputmode":"numeric", "autocomplete":"off"}),
             'bottle_volume_ml': forms.NumberInput(attrs={"class":"p-1 form-control", "min": 1, "max": 30000}),
             'vinyard': forms.TextInput(attrs={"class":"p-1 form-control"}),
             'producer_url': forms.TextInput(attrs={"class":"p-1 form-control",'placeholder': 'example.com.au'}),

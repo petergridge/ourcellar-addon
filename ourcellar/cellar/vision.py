@@ -82,7 +82,8 @@ def _prompt():
     return (
         "Read only information visible on this wine bottle label. Do not infer, guess, or search. "
         "Return one JSON object with these keys: name, year, vinyard, country, state, region, "
-        "style, producer_url, bottle_volume_ml, raw_text, confidence. Use null for unreadable or absent values. "
+        "style, producer_url, barcode, bottle_volume_ml, raw_text, confidence. Use null for unreadable or absent values. "
+        "barcode must be a string of the visible barcode digits, preserving leading zeros; never guess unreadable digits. "
         "bottle_volume_ml must be the visible bottle size converted to an integer number of millilitres, or null if not visible. "
         "The year must be an integer or null. confidence must be an object containing the same "
         "field names with numeric values from 0 to 1. raw_text should contain the label text "
