@@ -1,7 +1,11 @@
 import json
+import logging
 from urllib import error, parse, request
 
 from django.conf import settings
+
+
+logger = logging.getLogger(__name__)
 
 
 RESEARCH_FIELDS = {
@@ -151,6 +155,7 @@ def find_wine_details(identity):
 
         if not isinstance(parsed_json, dict):
             raise WineResearchError('Wine detail search returned unreadable details.')
+        logger.info('Wine research parsed JSON: %s', json.dumps(parsed_json, ensure_ascii=False, sort_keys=True))
         if not citations:
             raise WineResearchError('No sourced results were returned. No details were saved.')
 
@@ -186,6 +191,14 @@ def find_wine_details(identity):
             else:
                 result['drinking_window_start'] = ''
                 result['drinking_window_end'] = ''
+        logger.info(
+            'Wine research drinking window: start=%r end=%r match_status=%r matched_vintage=%r requested_vintage=%r',
+            result.get('drinking_window_start'),
+            result.get('drinking_window_end'),
+            result.get('match_status'),
+            result.get('matched_vintage'),
+            identity.get('year'),
+        )
         for field in fields:
             if field in ('drinking_window_start', 'drinking_window_end'):
                 continue

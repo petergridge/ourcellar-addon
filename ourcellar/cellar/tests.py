@@ -233,6 +233,13 @@ class WineResearchTests(TestCase):
 
 		self.assertEqual(result["drinking_window_start"], "2025")
 		self.assertEqual(result["drinking_window_end"], "2035")
+		with self.assertLogs("cellar.wine_research", level="INFO") as captured:
+			with patch("cellar.wine_research.request.build_opener") as opener:
+				opener.return_value.open.return_value = provider_response
+				logged = find_wine_details({"name": "Wine", "year": "2020", "vinyard": "Producer", "categories": ["cellaring"]})
+		self.assertIn('Wine research parsed JSON', "\n".join(captured.output))
+		self.assertIn('"drinking_window_start": "2025"', "\n".join(captured.output))
+		self.assertEqual(logged["drinking_window_start"], "2025")
 		payload = json.loads(opener.return_value.open.call_args.args[0].data)
 		schema = payload["text"]["format"]["schema"]["properties"]
 		self.assertIn("drinking_window_start", schema)

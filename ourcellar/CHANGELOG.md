@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.54
+
+- Log returned wine-research JSON and resolved drinking-window boundaries for debugging.
+
 ## 1.1.53
 
 - Display and apply researched drinking periods as complete start-to-end year ranges.
