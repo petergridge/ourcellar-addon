@@ -206,6 +206,8 @@ class WineResearchTests(TestCase):
 		schema = payload["text"]["format"]["schema"]["properties"]
 		self.assertIn("drinking_window_start", schema)
 		self.assertIn("drinking_window_end", schema)
+		self.assertIn("minimum", schema["drinking_window_start"])
+		self.assertIn("maximum", schema["drinking_window_end"])
 
 		provider_response.__enter__.return_value.read.return_value = json.dumps({
 			"status": "completed",

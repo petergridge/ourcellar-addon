@@ -361,7 +361,10 @@
     document.querySelectorAll('[data-wine-field]').forEach(button => {
       button.addEventListener('click', () => {
         const field = document.getElementById(`id_${button.dataset.wineField}`);
-        const source = document.getElementById(`id_${button.dataset.wineField}_source`);
+        const sourceFieldName = button.dataset.wineField === 'drinking_window_start'
+          ? 'drinking_window_source'
+          : `${button.dataset.wineField}_source`;
+        const source = document.getElementById(`id_${sourceFieldName}`);
         if (JSON.stringify(wineIdentity()) !== researchedIdentity) {
           wineStatus.textContent = 'Wine details or categories changed. Search again before applying.';
           return;
@@ -375,12 +378,17 @@
           if (!window.confirm('Replace the existing value and source?')) return;
         }
         if (button.dataset.wineField === 'drinking_window_start') {
-          const start = wineDetails.drinking_window_start || '';
-          const end = wineDetails.drinking_window_end || '';
-          document.getElementById('id_drinking_window_start').value = /^\d{4}$/.test(start) ? start : '';
-          document.getElementById('id_drinking_window_end').value = /^\d{4}$/.test(end) ? end : '';
+          const start = String(wineDetails.drinking_window_start || '').trim();
+          const end = String(wineDetails.drinking_window_end || '').trim();
+          if (!/^\d{4}$/.test(start) || !/^\d{4}$/.test(end)) {
+            wineStatus.textContent = 'The research result did not contain a valid start and end year.';
+            return;
+          }
+          document.getElementById('id_drinking_window_start').value = start;
+          document.getElementById('id_drinking_window_end').value = end;
+        } else {
+          field.value = value;
         }
-        field.value = value;
         source.value = wineSource;
         wineStatus.textContent = 'Applied for review. Save the product to keep it.';
       });

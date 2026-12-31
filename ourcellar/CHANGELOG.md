@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.52
+
+- Fix applying researched drinking-window start and end years to product records.
+
 ## 1.1.51
 
 - Refactor drinking windows to numeric start and end years only, removing free-text storage and search.
