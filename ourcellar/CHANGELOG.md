@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.50
+
+- Return drinking-window start and end years from wine research and apply them to the structured product fields.
+
 ## 1.1.49
 
 - Save drinking windows as separate start and end years, with automatic migration of existing explicit ranges.

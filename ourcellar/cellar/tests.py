@@ -156,7 +156,7 @@ class WineResearchTests(TestCase):
 		)
 		with patch("cellar.views.find_wine_details", return_value={
 			"match_status": "confirmed", "matched_name": "Research Wine", "matched_vintage": "2020",
-			"drinking_window": "2025-2035", "cellaring_notes": "Store at 12 C",
+			"drinking_window": "2025-2035", "drinking_window_start": 2025, "drinking_window_end": 2035, "cellaring_notes": "Store at 12 C",
 			"citations": [{"title": "Producer", "url": "https://example.com/wine"}],
 		}) as search:
 			response = self.client.post("/cellar/product/find-wine-details/", {
@@ -186,6 +186,39 @@ class WineResearchTests(TestCase):
 				provider_request = opener.return_value.open.call_args.args[0]
 				payload = json.loads(provider_request.data)
 				self.assertEqual(payload["model"], expected_model)
+
+	def test_research_returns_structured_drinking_window_years(self):
+		provider_response = MagicMock()
+		provider_response.__enter__.return_value.read.return_value = json.dumps({
+			"status": "completed",
+			"output": [
+				{"type": "web_search_call", "status": "completed"},
+				{"type": "message", "content": [{"type": "output_text", "text": '{"match_status":"confirmed","matched_name":"Wine","matched_vintage":"2020","drinking_window":"2025-2035","drinking_window_start":"2025","drinking_window_end":"2035","cellaring_notes":"Store cool"}', "annotations": [{"type": "url_citation", "url": "https://example.com/wine", "title": "Source"}]}]},
+			],
+		}).encode()
+		with patch("cellar.wine_research.request.build_opener") as opener:
+			opener.return_value.open.return_value = provider_response
+			result = find_wine_details({"name": "Wine", "year": "2020", "vinyard": "Producer", "categories": ["cellaring"]})
+		self.assertEqual(result["drinking_window"], "2025-2035")
+		self.assertEqual(result["drinking_window_start"], "2025")
+		self.assertEqual(result["drinking_window_end"], "2035")
+		payload = json.loads(opener.return_value.open.call_args.args[0].data)
+		schema = payload["text"]["format"]["schema"]["properties"]
+		self.assertIn("drinking_window_start", schema)
+		self.assertIn("drinking_window_end", schema)
+
+		provider_response.__enter__.return_value.read.return_value = json.dumps({
+			"status": "completed",
+			"output": [
+				{"type": "web_search_call", "status": "completed"},
+				{"type": "message", "content": [{"type": "output_text", "text": '{"match_status":"confirmed","matched_name":"Wine","matched_vintage":"2020","drinking_window":"2027-2032","cellaring_notes":""}', "annotations": [{"type": "url_citation", "url": "https://example.com/wine", "title": "Source"}]}]},
+			],
+		}).encode()
+		with patch("cellar.wine_research.request.build_opener") as opener:
+			opener.return_value.open.return_value = provider_response
+			legacy = find_wine_details({"name": "Wine", "year": "2020", "vinyard": "Producer", "categories": ["cellaring"]})
+		self.assertEqual(legacy["drinking_window_start"], "2027")
+		self.assertEqual(legacy["drinking_window_end"], "2032")
 
 	def test_selected_categories_and_matching_guards(self):
 		identity = {"name": "Wine", "year": "2020", "barcode": "0123456789012", "categories": ["sensory", "pricing"], "bottle_volume_ml": "750"}
@@ -248,6 +281,8 @@ class WineResearchTests(TestCase):
 		self.assertContains(response, 'id="research-volume"')
 		self.assertContains(response, 'id="id_barcode"')
 		self.assertContains(response, 'id="id_drinking_window_start"')
+		self.assertContains(response, 'drinking_window_start')
+		self.assertContains(response, 'drinking_window_end')
 		self.assertContains(response, 'id="id_drinking_window_end"')
 		self.assertContains(response, 'id="label-scan-content" class="product-assist-content" hidden')
 		self.assertContains(response, 'id="wine-details-content" class="product-assist-content" hidden')
