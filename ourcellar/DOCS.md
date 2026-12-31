@@ -139,8 +139,9 @@ Open **Products** or **Inventory** to locate wine:
 - In **Products**, expand **Advanced search** to search researched notes or
   drinking-window text. A drinking year matches explicit four-digit years and
   inclusive ranges such as `2025-2035`; free-form or abbreviated windows are
-  excluded from year matching but can still be searched as text. **Drinkable now**
-  includes explicit windows containing the current year and wines with no recorded
+  excluded from year matching but can still be searched as text. Drinking windows
+  are stored with separate start and end years; existing explicit ranges are migrated
+  automatically. **Drinkable now** includes explicit windows containing the current year and wines with no recorded
   drinking window; free-form windows are not inferred.
 - In **Inventory**, select an occupied rack cell to inspect its bottle positions.
 - Use **Add to pick list** to reserve one specific bottle from Inventory or a

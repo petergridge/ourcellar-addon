@@ -91,14 +91,14 @@ class ProductResearchFilter(ProductFilterEx):
         return queryset.filter(matches)
 
     def filter_drinking_year(self, queryset, name, value):
-        matching_ids = []
-        for product_id, window in queryset.exclude(drinking_window='').values_list('pk', 'drinking_window'):
+        matching_ids = list(queryset.filter(drinking_window_start__lte=value, drinking_window_end__gte=value).values_list('pk', flat=True))
+        for product_id, window in queryset.filter(drinking_window_start__isnull=True, drinking_window_end__isnull=True).exclude(drinking_window='').values_list('pk', 'drinking_window'):
             match = re.fullmatch(r'\s*(\d{4})(?:\s*(?:-|\u2013|\u2014|to)\s*(\d{4}))?\s*', window, flags=re.IGNORECASE)
             if not match:
                 continue
             start = int(match.group(1))
             end = int(match.group(2) or match.group(1))
-            if start <= value <= end:
+            if start <= end and start <= value <= end:
                 matching_ids.append(product_id)
         return queryset.filter(pk__in=matching_ids)
 
@@ -106,8 +106,8 @@ class ProductResearchFilter(ProductFilterEx):
         if not value:
             return queryset
         current_year = timezone.localdate().year
-        matching_ids = []
-        for product_id, window in queryset.values_list('pk', 'drinking_window'):
+        matching_ids = list(queryset.filter(drinking_window_start__lte=current_year, drinking_window_end__gte=current_year).values_list('pk', flat=True))
+        for product_id, window in queryset.filter(drinking_window_start__isnull=True, drinking_window_end__isnull=True).values_list('pk', 'drinking_window'):
             if not window:
                 matching_ids.append(product_id)
                 continue

@@ -371,7 +371,14 @@
           wineStatus.textContent = 'No detail is available for this field.';
           return;
         }
-        if (field.value.trim() && !window.confirm('Replace the existing value and source?')) return;
+        if ((button.dataset.wineField === 'drinking_window' && (document.getElementById('id_drinking_window_start').value || document.getElementById('id_drinking_window_end').value)) || (button.dataset.wineField !== 'drinking_window' && field.value.trim())) {
+          if (!window.confirm('Replace the existing value and source?')) return;
+        }
+        if (button.dataset.wineField === 'drinking_window') {
+          const match = value.trim().match(/^\s*(\d{4})(?:\s*(?:-|–|—|to)\s*(\d{4}))?\s*$/i);
+          document.getElementById('id_drinking_window_start').value = match ? match[1] : '';
+          document.getElementById('id_drinking_window_end').value = match ? (match[2] || match[1]) : '';
+        }
         field.value = value;
         source.value = wineSource;
         wineStatus.textContent = 'Applied for review. Save the product to keep it.';

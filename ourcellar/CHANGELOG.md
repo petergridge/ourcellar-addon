@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.49
+
+- Save drinking windows as separate start and end years, with automatic migration of existing explicit ranges.
+
 ## 1.1.48
 
 - Add a Drinkable now Product filter using explicit drinking windows and include wines with no recorded drinking window.

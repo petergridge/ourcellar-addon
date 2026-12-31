@@ -231,6 +231,8 @@ class Product_Form(forms.ModelForm):
 #    stock = forms.IntegerField(min_value=0, max_value=100,initial=0,widget=forms.NumberInput(attrs={"class":"p-1 form-control"}))
     current_value = forms.DecimalField(min_value=0, max_value=1000,decimal_places=2,initial=0,widget=forms.NumberInput(attrs={"class":"p-1 form-control"}))
     year = forms.CharField(max_length=10,initial='2020',widget=forms.TextInput(attrs={"class":"p-1 form-control","placeholder":"Year or NV"}))
+    drinking_window_start = forms.IntegerField(required=False, min_value=1000, max_value=9999, widget=forms.NumberInput(attrs={"class":"p-1 form-control","inputmode":"numeric","placeholder":"Start year"}))
+    drinking_window_end = forms.IntegerField(required=False, min_value=1000, max_value=9999, widget=forms.NumberInput(attrs={"class":"p-1 form-control","inputmode":"numeric","placeholder":"End year"}))
 
     def clean_year(self):
         value = self.cleaned_data['year'].strip()
@@ -238,7 +240,19 @@ class Product_Form(forms.ModelForm):
         if normalized is None:
             raise forms.ValidationError('Enter a year from 1950 to 2100, or NV for no vintage.')
         return normalized
-   # producer_url = forms.CharField(help_text='producer.com.au',widget=forms.TextInput(attrs={"class":"p-1 form-control"}))
+
+    def clean(self):
+        cleaned_data = super().clean()
+        start = cleaned_data.get('drinking_window_start')
+        end = cleaned_data.get('drinking_window_end')
+        if start is not None and end is not None and end < start:
+            self.add_error('drinking_window_end', 'End year cannot be earlier than start year.')
+        elif start is not None:
+            cleaned_data['drinking_window'] = str(start) if end in (None, start) else f'{start}-{end}'
+        elif end is not None:
+            cleaned_data['drinking_window'] = str(end)
+        return cleaned_data
+   # producer_url = forms.CharChar(help_text='producer.com.au',widget=forms.TextInput(attrs={"class":"p-1 form-control"}))
 
     class Meta:
         model = models.Product
@@ -253,6 +267,8 @@ class Product_Form(forms.ModelForm):
             'current_value',
             'producer_url',
             'drinking_window',
+            'drinking_window_start',
+            'drinking_window_end',
             'drinking_window_source',
             'cellaring_notes',
             'cellaring_notes_source',
@@ -269,7 +285,7 @@ class Product_Form(forms.ModelForm):
             'bottle_volume_ml': forms.NumberInput(attrs={"class":"p-1 form-control", "min": 1, "max": 30000}),
             'vinyard': forms.TextInput(attrs={"class":"p-1 form-control"}),
             'producer_url': forms.TextInput(attrs={"class":"p-1 form-control",'placeholder': 'Search'}),
-            'drinking_window': forms.TextInput(attrs={"class":"p-1 form-control"}),
+            'drinking_window': forms.HiddenInput(),
             'cellaring_notes': forms.Textarea(attrs={"class":"p-1 form-control", "rows": 3}),
             **{field: forms.HiddenInput() for field in PRODUCT_SOURCE_FIELDS},
             **{field: forms.Textarea(attrs={"class":"p-1 form-control", "rows": 2}) for field in (
@@ -300,6 +316,8 @@ class Product_Form(forms.ModelForm):
 
 class Product_Update_Form(forms.ModelForm):
 
+    drinking_window_start = forms.IntegerField(required=False, min_value=1000, max_value=9999, widget=forms.NumberInput(attrs={"class":"p-1 form-control","inputmode":"numeric","placeholder":"Start year"}))
+    drinking_window_end = forms.IntegerField(required=False, min_value=1000, max_value=9999, widget=forms.NumberInput(attrs={"class":"p-1 form-control","inputmode":"numeric","placeholder":"End year"}))
     current_value = forms.DecimalField(min_value=0, max_value=1000,decimal_places=2,initial=0,widget=forms.NumberInput(attrs={"class":"p-1 form-control"}))
     year = forms.CharField(max_length=10,initial='2020',widget=forms.TextInput(attrs={"class":"p-1 form-control","placeholder":"Year or NV"}))
 
@@ -312,6 +330,14 @@ class Product_Update_Form(forms.ModelForm):
 
     def clean(self):
         cleaned_data = super().clean()
+        start = cleaned_data.get('drinking_window_start')
+        end = cleaned_data.get('drinking_window_end')
+        if start is not None and end is not None and end < start:
+            self.add_error('drinking_window_end', 'End year cannot be earlier than start year.')
+        elif start is not None:
+            cleaned_data['drinking_window'] = str(start) if end in (None, start) else f'{start}-{end}'
+        elif end is not None:
+            cleaned_data['drinking_window'] = str(end)
         for field in PRODUCT_SOURCE_FIELDS:
             if field not in self.data:
                 cleaned_data[field] = getattr(self.instance, field)
@@ -332,6 +358,8 @@ class Product_Update_Form(forms.ModelForm):
             'current_value',
             'producer_url',
             'drinking_window',
+            'drinking_window_start',
+            'drinking_window_end',
             'drinking_window_source',
             'cellaring_notes',
             'cellaring_notes_source',
@@ -348,7 +376,7 @@ class Product_Update_Form(forms.ModelForm):
             'bottle_volume_ml': forms.NumberInput(attrs={"class":"p-1 form-control", "min": 1, "max": 30000}),
             'vinyard': forms.TextInput(attrs={"class":"p-1 form-control"}),
             'producer_url': forms.TextInput(attrs={"class":"p-1 form-control",'placeholder': 'example.com.au'}),
-            'drinking_window': forms.TextInput(attrs={"class":"p-1 form-control"}),
+            'drinking_window': forms.HiddenInput(),
             'cellaring_notes': forms.Textarea(attrs={"class":"p-1 form-control", "rows": 3}),
             **{field: forms.HiddenInput() for field in PRODUCT_SOURCE_FIELDS},
             **{field: forms.Textarea(attrs={"class":"p-1 form-control", "rows": 2}) for field in (

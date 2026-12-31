@@ -247,6 +247,8 @@ class WineResearchTests(TestCase):
 			self.assertContains(response, f'data-wine-field="{field}"')
 		self.assertContains(response, 'id="research-volume"')
 		self.assertContains(response, 'id="id_barcode"')
+		self.assertContains(response, 'id="id_drinking_window_start"')
+		self.assertContains(response, 'id="id_drinking_window_end"')
 		self.assertContains(response, 'id="label-scan-content" class="product-assist-content" hidden')
 		self.assertContains(response, 'id="wine-details-content" class="product-assist-content" hidden')
 		self.assertContains(response, 'aria-controls="label-scan-content" aria-expanded="false"')
@@ -270,7 +272,7 @@ class WineResearchTests(TestCase):
 			"bottle_volume_ml": "750",
 			"barcode": "0123456789012",
 			"vinyard": "Producer", "style": self.style.pk, "csr": "", "current_value": "0",
-			"producer_url": "", "drinking_window": "2025-2035",
+			"producer_url": "", "drinking_window": "2025-2035", "drinking_window_start": "2025", "drinking_window_end": "2035",
 			"drinking_window_source": "https://example.com/window",
 			"cellaring_notes": "Store cool", "cellaring_notes_source": "https://example.com/storage",
 			"sensory_notes": "Cherry", "sensory_notes_source": "https://example.com/sensory",
@@ -281,6 +283,8 @@ class WineResearchTests(TestCase):
 		self.assertEqual(response.status_code, 302)
 		product = Product.objects.get(name="Sourced Wine")
 		self.assertEqual(product.drinking_window, "2025-2035")
+		self.assertEqual(product.drinking_window_start, 2025)
+		self.assertEqual(product.drinking_window_end, 2035)
 		self.assertEqual(product.bottle_volume_ml, 750)
 		self.assertEqual(product.barcode, "0123456789012")
 		self.assertIn("example.com/storage", product.cellaring_notes_source)
