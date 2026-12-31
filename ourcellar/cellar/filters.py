@@ -1,5 +1,6 @@
 from django.db.models import Q
 from django import forms
+from django.utils import timezone
 import django_filters
 import cellar.models
 import itertools
@@ -78,6 +79,10 @@ class ProductResearchFilter(ProductFilterEx):
         label='Drinking year', method='filter_drinking_year', min_value=1000, max_value=9999,
         widget=forms.NumberInput(attrs={'class': 'form-control', 'form': 'product-search-form', 'placeholder': 'e.g. 2028', 'inputmode': 'numeric'}),
     )
+    drinkable_now = django_filters.BooleanFilter(
+        label='Drinkable now', method='filter_drinkable_now',
+        widget=forms.CheckboxInput(attrs={'class': 'form-check-input', 'form': 'product-search-form'}),
+    )
 
     def filter_research(self, queryset, name, value):
         matches = Q()
@@ -97,8 +102,26 @@ class ProductResearchFilter(ProductFilterEx):
                 matching_ids.append(product_id)
         return queryset.filter(pk__in=matching_ids)
 
+    def filter_drinkable_now(self, queryset, name, value):
+        if not value:
+            return queryset
+        current_year = timezone.localdate().year
+        matching_ids = []
+        for product_id, window in queryset.values_list('pk', 'drinking_window'):
+            if not window:
+                matching_ids.append(product_id)
+                continue
+            match = re.fullmatch(r'\s*(\d{4})(?:\s*(?:-|\u2013|\u2014|to)\s*(\d{4}))?\s*', window, flags=re.IGNORECASE)
+            if not match:
+                continue
+            start = int(match.group(1))
+            end = int(match.group(2) or match.group(1))
+            if start <= end and start <= current_year <= end:
+                matching_ids.append(product_id)
+        return queryset.filter(pk__in=matching_ids)
+
     class Meta(ProductFilterEx.Meta):
-        fields = ['ex', 'research', 'drinking_window', 'drinking_year']
+        fields = ['ex', 'research', 'drinking_window', 'drinking_year', 'drinkable_now']
 
 # class PurchaseFilter(django_filters.FilterSet):
 #     class Meta:

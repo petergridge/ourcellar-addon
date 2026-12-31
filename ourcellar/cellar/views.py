@@ -939,7 +939,7 @@ class ProductFilterExListView(LoginRequiredMixin,UserPassesTestMixin,ListView):
         filter = filters.ProductResearchFilter(self.request.GET, queryset=self.object_list)
         filtered_products = filter.qs if filter.form.is_valid() else self.object_list.none()
         table = tables.ProductTableShifter(data=filtered_products)
-        if not any(self.request.GET.get(name, '').strip() for name in ('research', 'drinking_window', 'drinking_year')):
+        if not any(self.request.GET.get(name, '').strip() for name in ('research', 'drinking_window', 'drinking_year', 'drinkable_now')):
             table.columns.hide('drinking_window')
 
         django_tables2.RequestConfig(self.request, paginate=False).configure(table)

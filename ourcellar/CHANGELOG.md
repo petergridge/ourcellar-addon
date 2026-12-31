@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.48
+
+- Add a Drinkable now Product filter using explicit drinking windows and include wines with no recorded drinking window.
+
 ## 1.1.47
 
 - Add advanced Product search for researched notes and drinking windows, including conservative explicit-year and range matching.

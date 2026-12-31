@@ -373,6 +373,26 @@ class ProductResearchFilterTests(TestCase):
 		combined = ProductResearchFilter({'ex': 'Classic', 'research': 'cherry', 'drinking_window': '2025', 'drinking_year': '2028'}, queryset=Product.objects.filter(cellar=self.cellar))
 		self.assertEqual(list(combined.qs.values_list('name', flat=True)), ['Classic'])
 
+	def test_filters_wines_in_their_drinkable_period_only(self):
+		from django.utils import timezone
+		current_year = timezone.localdate().year
+		Product.objects.create(cellar=self.cellar, style=self.style, name='Drinkable range', drinking_window=f'{current_year - 1}-{current_year + 1}')
+		Product.objects.create(cellar=self.cellar, style=self.style, name='Drinkable single year', drinking_window=str(current_year))
+		Product.objects.create(cellar=self.cellar, style=self.style, name='Expired', drinking_window=f'{current_year - 5}-{current_year - 1}')
+		Product.objects.create(cellar=self.cellar, style=self.style, name='Future', drinking_window=f'{current_year + 1}-{current_year + 5}')
+		Product.objects.create(cellar=self.cellar, style=self.style, name='Free-form drinkable', drinking_window='Drink now')
+		Product.objects.create(cellar=self.cellar, style=self.style, name='Unknown window', drinking_window='')
+
+		filtered = ProductResearchFilter({'drinkable_now': 'on'}, queryset=Product.objects.filter(cellar=self.cellar))
+		self.assertTrue(filtered.form.is_valid())
+		names = set(filtered.qs.values_list('name', flat=True))
+		self.assertIn('Drinkable range', names)
+		self.assertIn('Drinkable single year', names)
+		self.assertIn('Unknown window', names)
+		self.assertNotIn('Expired', names)
+		self.assertNotIn('Future', names)
+		self.assertNotIn('Free-form drinkable', names)
+
 	def test_products_page_combines_research_and_drinking_year_with_cellar_scope(self):
 		self.client.force_login(self.cellar.owner)
 		self.client.get('/cellar/r')
@@ -383,6 +403,7 @@ class ProductResearchFilterTests(TestCase):
 		self.assertEqual(response.status_code, 200)
 		self.assertContains(response, 'id="advanced-product-search" class="advanced-product-search" open')
 		self.assertContains(response, 'name="drinking_year"')
+		self.assertContains(response, 'name="drinkable_now"')
 		self.assertContains(response, 'form="product-search-form"')
 		self.assertEqual(response.context['filtered_product_count'], 1)
 		self.assertEqual([row.record.name for row in response.context['table'].rows], ['Classic'])
@@ -391,6 +412,10 @@ class ProductResearchFilterTests(TestCase):
 		self.assertNotContains(response, 'Other cellar wine')
 		unfiltered = self.client.get('/cellar/product/list/')
 		self.assertFalse(unfiltered.context['table'].columns['drinking_window'].visible)
+		drinkable = self.client.get('/cellar/product/list/', {'drinkable_now': 'on'})
+		self.assertContains(drinkable, 'name="drinkable_now"')
+		self.assertContains(drinkable, 'id="advanced-product-search" class="advanced-product-search" open')
+		self.assertIn('Classic', [row.record.name for row in drinkable.context['table'].rows])
 		invalid = self.client.get('/cellar/product/list/', {'drinking_year': '2028.5'})
 		self.assertEqual(invalid.context['filtered_product_count'], 0)
 		self.assertEqual(len(invalid.context['table'].rows), 0)
